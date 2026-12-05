@@ -1,3 +1,5 @@
+> Historical document: statements below describe its original drafting context, not current capability or unresolved issue status. See the [current documentation](../README.md).
+
 # AgentTrust hackathon audit — 13 October 2026
 
 ## Verdict and evidence boundary
@@ -71,7 +73,7 @@ No confirmed catastrophic P0 implementation defect was found. The default build 
 - Track actual served judge models in calibration compatibility. `judgeVersion` hashes the requested model, while fallback responses record a possibly different served model. Do not silently pool unlike judge models as one validated judge.
 - Settle spend using the actual served model's pricing and reconcile fallback usage. Reservations were improved, but settlement still calls the fixed requested-model cost function. None of the inspected earlier outputs demonstrated a fallback, so this is a code-path risk rather than an observed billing overrun.
 - Preserve free-form error discovery. The quick checklist is useful for known compliance checks, but checklist order should not substitute for observing which failure happened first or discovering new failure categories.
-- Make the working README a concise setup/demo guide; the detailed project README remains under `docs/README.draft.md`.
+- Make the working README a concise setup/demo guide; the detailed project README remains under `docs/archive/README.draft.md`.
 
 ## Reuse from richardan01/AI-Product-Lab
 

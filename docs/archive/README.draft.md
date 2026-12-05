@@ -1,3 +1,5 @@
+> Historical document: statements below describe its original drafting context, not current capability or unresolved issue status. See the [current documentation](../README.md).
+
 # Evalxiety
 
 **Because your AI should be nervous before shipping.**
@@ -9,7 +11,7 @@ I built it in one day for a Claude hackathon. The agent under test is a Claude-p
 on synthetic business data. Want it running in 30 seconds? Skip to [Run it](#run-it). Got an agent of your own? See
 [Use it on your own agent](#use-it-on-your-own-agent).
 
-![Evalxiety dashboard: "Absolutely not shipping this."](docs/screenshots/dashboard.png)
+![Evalxiety dashboard: "Absolutely not shipping this."](../screenshots/dashboard.png)
 
 ## The result it caught
 
@@ -32,9 +34,9 @@ tuned on them. Four cases is an anecdote, not proof that the fix generalises.
 required CFO sign-off, and another (C07) misses the same sign-off in both versions. A 90 % average hides exactly those
 two.
 
-![Paired, case-by-case comparison](docs/screenshots/experiments.png)
+![Paired, case-by-case comparison](../screenshots/experiments.png)
 
-![Release gate: No ship](docs/screenshots/release-gate.png)
+![Release gate: No ship](../screenshots/release-gate.png)
 
 ## How it works
 
@@ -52,7 +54,7 @@ Evalxiety follows the eval method from Hamel Husain and Shreya Shankar:
    and read fixes and regressions case by case. Then decide at a release gate: *No ship · Not enough evidence ·
    Ready for approval · Approved for demo*.
 
-![Jump from a failing check straight to the answers that fail it](docs/screenshots/fix-panel.png)
+![Jump from a failing check straight to the answers that fail it](../screenshots/fix-panel.png)
 
 ## Highlights
 
@@ -96,7 +98,7 @@ variable and some internal docs.
 The pricing agent is only the demo: Evalxiety works on any agent, built with any stack, because it only needs your
 agent's outputs. It is new and nobody outside this project has tried it on a real agent yet (see Limitations).
 
-Start with the [5-minute starter kit](docs/use-your-agent.md#try-the-starter-kit-about-5-minutes), a toy help-desk
+Start with the [5-minute starter kit](../use-your-agent.md#try-the-starter-kit-about-5-minutes), a toy help-desk
 bot with two versions. Version 2 fixes 7 of the 9 cases you tune on, but it breaks one that used to work: it starts
 handing self-serve cancellations to a human. Evalxiety flags that regression. The starter data is labelled EXAMPLE,
 so by design the verdict reads "Not enough evidence".
@@ -113,7 +115,7 @@ also run both versions a second time after revealing them.
 4. Review your traces, add code checks for the failures you find, then run your change and review every case of the
    final run. Read the gate at `/agents/my-agent`.
 
-Full guide: [docs/use-your-agent.md](docs/use-your-agent.md).
+Full guide: [docs/use-your-agent.md](../use-your-agent.md).
 
 ## Built with
 

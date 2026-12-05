@@ -1,3 +1,5 @@
+> Historical document: statements below describe its original drafting context, not current capability or unresolved issue status. See the [current documentation](../README.md).
+
 # Plan: help other people get their evals to a trustworthy result
 
 Status: draft, 2026-10-17. Nothing here is built yet. Builds on [plan-any-agent.md](plan-any-agent.md),
