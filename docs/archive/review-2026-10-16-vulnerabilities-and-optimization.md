@@ -1,3 +1,5 @@
+> Historical document: statements below describe its original drafting context, not current capability or unresolved issue status. See the [current documentation](../README.md).
+
 # Evalxiety: vulnerabilities and optimisation review (2026-10-16)
 
 Read-only review of the worktree at commit `15c26e0`. Nothing was modified. Every finding below was confirmed

@@ -11,6 +11,12 @@ running in 30 seconds? Skip to [Run it](#run-it).
 
 ![Evalxiety dashboard: "Absolutely not shipping this."](docs/screenshots/dashboard.png)
 
+## Start here
+
+Follow the [documentation guide](docs/README.md) for the mock demo, your first comparison,
+and current references. Earlier plans and audits are preserved in the
+[historical archive](docs/archive/README.md).
+
 ## Product decision case study
 
 [Why the agent was not ready to ship — a human-data and launch-gate decision](docs/case-studies/no-ship-human-data-decision.md). This distinguishes demonstrated synthetic results from the independent labeling and user validation still required.

@@ -1,3 +1,5 @@
+> Historical document: statements below describe its original drafting context, not current capability or unresolved issue status. See the [current documentation](../README.md).
+
 # Plan: evaluate any agent, not just the pricing agent
 
 Status: draft, 2026-10-14. Nothing here is built yet.
