@@ -89,9 +89,17 @@ export function reportMarkdown(view: ReportView, now: Date = new Date()): string
   const { candidate, baseline } = selectedRuns(view);
   const out: string[] = [];
   out.push(`# Release report: ${view.agent.name}`, "", `Generated ${fmtDate(now.toISOString())} by Evalxiety.`);
-  if (view.agent.example) out.push("", "> Practice data from the starter kit. It shows how the decision works; it is not evidence about a real agent.");
+  if (candidate?.portable_evidence?.synthetic || baseline?.portable_evidence?.synthetic) {
+    out.push("", "> This report includes synthetic discovery responses.");
+  } else if (view.agent.example) {
+    out.push("", "> Practice data from the starter kit. It shows how the decision works; it is not evidence about a real agent.");
+  }
 
-  out.push("", `## Verdict: ${v.headline}`, "", v.summary);
+  if (view.gate.status === "INSUFFICIENT_EVIDENCE" && view.gate.reasons.some((reason) => reason.code === "discovery_only")) {
+    out.push("", "## Verdict: Discovery evidence is insufficient for release approval", "", "The experiment used development cases.");
+  } else {
+    out.push("", `## Verdict: ${v.headline}`, "", v.summary);
+  }
 
   out.push("", "## What was compared", "", `- New version: ${runLine(candidate)}`, `- Current version: ${runLine(baseline)}`);
 
@@ -103,16 +111,16 @@ export function reportMarkdown(view: ReportView, now: Date = new Date()): string
   }
 
   out.push("", "## Results", "");
-  if (candidate) {
+  if (candidate && view.checks.length) {
     out.push(
       `- Passed every rule: new version ${candidate.summary.pass_all_count} of ${candidate.summary.n_cases} (${pct(candidate.summary.pass_all_rate)})` +
         (baseline ? `, current version ${baseline.summary.pass_all_count} of ${baseline.summary.n_cases} (${pct(baseline.summary.pass_all_rate)})` : "") +
         `. The bar is ${pct(view.agent.pass_all_threshold)}.`,
     );
   } else {
-    out.push("- No new version tested yet.");
+    out.push(candidate ? "- No deterministic rules were configured for this comparison." : "- No new version tested yet.");
   }
-  if (v.changes) {
+  if (v.changes && view.checks.length) {
     const ch = v.changes;
     out.push(`- Fixed: ${ch.fixed.length}${ch.fixed.length ? ` (${ch.fixed.join(", ")})` : ""}`);
     out.push(`- Got worse: ${ch.got_worse.length}${ch.got_worse.length ? ` (${ch.got_worse.map((g) => `${g.case_id}: ${g.rules.map((r) => `“${r}”`).join(", ") || "now fails a rule"}`).join("; ")})` : ""}`);

@@ -64,7 +64,12 @@ it("imports both lab model slots and renders a synthetic evidence-to-report comp
   expect(trace?.trace.metadata.portable_evidence).toMatchObject({ correlation_id: expect.stringContaining(first.run.portable_evidence!.run_id) });
   const view = await agentOverview(agentId, { candidate: second.run.run_id, baseline: first.run.run_id });
   const report = reportMarkdown(view, new Date("2026-01-01T12:30:00Z"));
+  expect(report).toContain("Discovery evidence is insufficient for release approval");
+  expect(report).toContain("This report includes synthetic discovery responses");
   expect(report).toContain("Portable evidence v1");
+  const noRules = reportMarkdown({ ...view, checks: [] });
+  expect(noRules).toContain("No deterministic rules were configured for this comparison");
+  expect(noRules).not.toContain("Passed every rule:");
   expect(report).toContain("20 of 20 cases answered");
   expect(report).toContain("No decision yet");
   expect(view.gate.evaluation_status).toBe("INSUFFICIENT_EVIDENCE");
