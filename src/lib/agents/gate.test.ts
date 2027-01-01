@@ -320,3 +320,15 @@ describe("pass-all reason", () => {
     expect(g.reasons.find((r) => r.code === "pass_all_below_threshold")!.case_ids).toEqual(["c3"]);
   });
 });
+
+describe("discovery evidence boundary", () => {
+  it("a complete passing discovery candidate cannot become eligible", () => {
+    const g = evaluateAgentGate(input({ candidate: { run: run("cand", "v2", { evidence_stage: "discovery" }), evals: CASES.map(c => ev("cand", c)) } }));
+    expect(g.status).toBe("INSUFFICIENT_EVIDENCE");
+    expect(g.reasons.map(r => r.code)).toContain("discovery_evidence");
+  });
+  it("a discovery baseline cannot support approval of a candidate", () => {
+    const g = evaluateAgentGate(input({ baseline: { run: run("base", "v1", { evidence_stage: "discovery" }), evals: CASES.map(c => ev("base", c)) } }));
+    expect(g.status).toBe("INSUFFICIENT_EVIDENCE");
+  });
+});
