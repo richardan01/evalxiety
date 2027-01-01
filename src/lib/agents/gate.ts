@@ -140,6 +140,9 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
   const exampleData = input.agent.example || candidate?.run.data_origin === "example" || baseline?.run.data_origin === "example";
   if (exampleData) add("example_data", "INSUFFICIENT_EVIDENCE", "This is starter-kit example data. It shows the workflow; it is not evidence about a real agent.");
 
+  const discoveryData = candidate?.run.evidence_stage === "discovery" || baseline?.run.evidence_stage === "discovery";
+  if (discoveryData) add("discovery_evidence", "INSUFFICIENT_EVIDENCE", "Discovery runs are for research and cannot qualify for a release decision. Use separate validation evidence.");
+
   // ---- Baseline -----------------------------------------------------------------
   let comparison: RunComparison | null = null;
   let baselineUsable = false;
@@ -301,7 +304,7 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
     heldoutBroken ? false : input.heldout.exists ? input.heldout.revealed : true,
     heldoutBroken ? (has("heldout_removed") && !has("heldout_moved_to_dev") && !has("heldout_used_before_reveal") ? "held-out case(s) deleted unrevealed" : "held-out lock bypassed") : input.heldout.exists ? (input.heldout.revealed ? "revealed" : "locked") : "no held-out cases",
   );
-  chk("real_data", "Real agent output (not example data)", !exampleData, exampleData ? "example data" : candidate ? candidate.run.execution_mode : "—");
+  chk("real_data", "Release evidence (not example or discovery data)", !exampleData && !discoveryData, discoveryData ? "discovery only" : exampleData ? "example data" : candidate ? candidate.run.execution_mode : "—");
   chk("baseline", "Complete baseline on the same cases", baseline && candidate ? baselineUsable : null, baseline ? baseline.run.agent_version : "no baseline run");
   chk("no_critical", "No critical failures (checks or reviewers)", candidate ? !has("critical_check_failed") && !has("human_confirmed_critical") : null, `${critical.length + humanCritical.length} found`);
   chk("pass_all", `≥ ${input.agent.pass_all_threshold * 100}% of cases pass every code check`, rate === null ? null : rate >= input.agent.pass_all_threshold, rate === null ? "undefined" : `${(rate * 100).toFixed(1)}%`);
@@ -326,6 +329,7 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
 function nextStep(reasons: GateReason[], input: AgentGateInput, approval: AgentGateResult["approval_state"]): string {
   const has = (c: string) => reasons.some((r) => r.code === c);
   const reviewOpen = has("insufficient_human_review") || has("unresolved_required_reviews");
+  if (has("discovery_evidence")) return "Review the discovery outputs and investigate failures; gather separate validation evidence before release approval.";
   if (has("example_data")) {
     if (!input.candidate && !input.baseline) return "Starter kit: import traces.v1-baseline.jsonl as v1 (Add a test → Import a file).";
     if (!input.candidate) return "Now import traces.v2-candidate.jsonl as v2.";
