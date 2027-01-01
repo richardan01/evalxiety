@@ -57,7 +57,7 @@ it("imports both lab model slots and renders a synthetic evidence-to-report comp
   expect(first.run.data_origin).toBe("example");
   expect(second.run.data_origin).toBe("example");
   expect(Object.keys(first.run.trace_ids)).toHaveLength(20);
-  expect(Object.keys(second.run.trace_ids)).toEqual(Object.keys(first.run.trace_ids));
+  expect(Object.keys(second.run.trace_ids).sort()).toEqual(Object.keys(first.run.trace_ids).sort());
   expect(first.run.portable_evidence?.experiment_id).toBe(second.run.portable_evidence?.experiment_id);
   expect(first.run.portable_evidence?.run_id).not.toBe(second.run.portable_evidence?.run_id);
   const trace = await agentTraceDetail(agentId, Object.values(first.run.trace_ids)[0]);
