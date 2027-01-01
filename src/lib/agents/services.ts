@@ -16,7 +16,8 @@ import { assertSafeConnection, referencedEnv } from "./http";
 import { agentEnv } from "./secrets";
 import { caseInputHash, computeLockState, hashAgentCases, revealableCases, type LockState } from "./ingest";
 import { getLockState, maxRunDurationMs } from "./runs";
-import { agentJudgeVersion, judgeAgentTrace } from "./judge";
+import { agentJudgeVersion, buildAgentJudgeSystemPrompt, judgeAgentTrace } from "./judge";
+import { exportJudgeTelemetry, type TelemetryStatus } from "./judge-telemetry";
 import { inputShape } from "./define";
 import { agreement, answerStatus, isDecided, progressOf, type QueueItem } from "./review";
 import { answerShape } from "./draft";
@@ -561,13 +562,17 @@ async function judgeRunMissingUnlocked(agentId: string, runId: string, actor: st
   const live = modeInfo().mode === "live";
   if (live && todo.length > 1 && !confirm) throw new JudgeConfirmationRequired(todo.length, todo.length * judgeCallEstimate(j.model));
   const results: AgentJudgeResult[] = [];
+  const telemetry: Array<{ judge_result_id: string; status: TelemetryStatus }> = [];
+  const rubricHash = sha256(buildAgentJudgeSystemPrompt(l.agent.config.name, j));
   // Save each verdict as it arrives, so a spend-cap stop or a crash keeps what was already paid for.
   for (const t of todo) {
     const r = await judgeAgentTrace(l.agent.config.name, j, t);
     await saveAgentJudgeResults(agentId, [r]);
     results.push(r);
+    // Export after saving the verdict so an outage never becomes a judge ERROR or requeues inference.
+    telemetry.push({ judge_result_id: r.judge_result_id, status: await exportJudgeTelemetry(r, t, j.model, rubricHash) });
   }
-  await agentAudit(agentId, actor, "judge_batch", { run_id: runId, judged: results.length, mode: live ? "live" : "mock", version: l.judgeVersion });
+  await agentAudit(agentId, actor, "judge_batch", { run_id: runId, judged: results.length, mode: live ? "live" : "mock", version: l.judgeVersion, telemetry });
   return { judged: results.length, errors: results.filter((r) => r.verdict === "ERROR").length };
 }
 

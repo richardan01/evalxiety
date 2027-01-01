@@ -71,6 +71,10 @@ async function main() {
     process.exit(1);
   }
   console.log(`✓ ${tracesFile}: ${r.lines.length} trace(s) ready to import.`);
+  if (r.portable_evidence) {
+    console.log(`  Portable evidence v${r.portable_evidence.schema_version}: ${r.portable_evidence.run_id} (discovery).`);
+    if (r.portable_evidence.unknown_fields.length) console.log(`  Unknown values: ${r.portable_evidence.unknown_fields.join(", ")}.`);
+  }
   if (r.missing_case_ids.length) console.log(`  Note: no trace for ${r.missing_case_ids.join(", ")} — the run will be marked incomplete.`);
 }
 

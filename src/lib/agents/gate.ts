@@ -137,8 +137,16 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
       if (notJudged.length) add("judge_not_run", "INSUFFICIENT_EVIDENCE", `The judge has not been run on ${notJudged.length} candidate case(s).`, notJudged);
     }
   }
-  const exampleData = input.agent.example || candidate?.run.data_origin === "example" || baseline?.run.data_origin === "example";
-  if (exampleData) add("example_data", "INSUFFICIENT_EVIDENCE", "This is starter-kit example data. It shows the workflow; it is not evidence about a real agent.");
+  const exampleCandidate = input.agent.example || candidate?.run.data_origin === "example";
+  const exampleData = exampleCandidate || baseline?.run.data_origin === "example";
+  if (exampleData) add("example_data", "INSUFFICIENT_EVIDENCE", "The selected evidence includes example output. Use real agent output to qualify a release.");
+
+  const portable = [candidate?.run.portable_evidence, baseline?.run.portable_evidence].filter((e) => e !== undefined);
+  if (portable.length) {
+    add("discovery_only", "INSUFFICIENT_EVIDENCE", "MB-001 discovery runs use development cases and cannot qualify a release.");
+    const unknown = [...new Set(portable.flatMap((e) => e.unknown_fields))].sort();
+    if (unknown.length) add("portable_unknowns", "WARNING", `Portable evidence has unknown values for ${unknown.join(", ")}.`);
+  }
 
   // ---- Baseline -----------------------------------------------------------------
   let comparison: RunComparison | null = null;
@@ -148,6 +156,10 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
   } else if (candidate) {
     if (baseline.run.run_id === candidate.run.run_id) {
       add("baseline_is_candidate", "INSUFFICIENT_EVIDENCE", "Baseline and candidate are the same run.");
+    } else if (baseline.run.data_origin !== candidate.run.data_origin) {
+      add("baseline_origin_mismatch", "INSUFFICIENT_EVIDENCE", "Real and example runs cannot establish a paired regression.");
+    } else if (candidate.run.portable_evidence && baseline.run.portable_evidence?.run_id === candidate.run.portable_evidence.run_id) {
+      add("same_portable_source_run", "INSUFFICIENT_EVIDENCE", "The selected files are snapshots of the same source model run.");
     } else if (baseline.run.frozen_hash !== candidate.run.frozen_hash) {
       add("baseline_set_mismatch", "INSUFFICIENT_EVIDENCE", `Baseline (cases v${baseline.run.frozen_version}) and candidate (v${candidate.run.frozen_version}) ran on different cases.`);
     } else {
@@ -268,7 +280,7 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
     add("pass_all_below_threshold", "NO_SHIP", `${(rate * 100).toFixed(1)}% of cases pass every code check; the bar is ${input.agent.pass_all_threshold * 100}%.`, evals.filter((e) => e.pass_all !== true).map((e) => e.case_id));
   }
 
-  if (exampleData) {
+  if (exampleCandidate) {
     for (const r of reasons) {
       if (r.level === "NO_SHIP") {
         r.level = "WARNING";
@@ -326,7 +338,10 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
 function nextStep(reasons: GateReason[], input: AgentGateInput, approval: AgentGateResult["approval_state"]): string {
   const has = (c: string) => reasons.some((r) => r.code === c);
   const reviewOpen = has("insufficient_human_review") || has("unresolved_required_reviews");
-  if (has("example_data")) {
+  if (has("discovery_only") && !reasons.some((r) => r.level === "NO_SHIP")) {
+    return "Compare and review the discovery runs. Import release evidence from a suitable test set before requesting approval.";
+  }
+  if (has("example_data") && !reasons.some((r) => r.level === "NO_SHIP")) {
     if (!input.candidate && !input.baseline) return "Starter kit: import traces.v1-baseline.jsonl as v1 (Add a test → Import a file).";
     if (!input.candidate) return "Now import traces.v2-candidate.jsonl as v2.";
     return "This is the starter kit: compare the runs and try reviewing a trace. To evaluate your own agent, use Connect your agent on the Your agents page (or copy the blank template agents/_template).";

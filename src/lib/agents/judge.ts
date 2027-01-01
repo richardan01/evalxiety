@@ -179,5 +179,6 @@ export async function judgeAgentTrace(agentName: string, j: AgentJudgeConfig, tr
     error,
     cost_usd: res.estimated_cost_usd,
     latency_ms: res.latency_ms,
+    usage: res.usage,
   };
 }

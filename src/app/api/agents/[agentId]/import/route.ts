@@ -90,7 +90,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/agents/[agentId
           throw e;
         }
         const p = parseImport(src.text, agent, lock);
-        return ok({ ok: p.problems.length === 0, problems: p.problems, lines: p.lines.length, missing_case_ids: p.missing_case_ids, skipped_locked: src.skipped_locked });
+        return ok({ ok: p.problems.length === 0, problems: p.problems, lines: p.lines.length, missing_case_ids: p.missing_case_ids, skipped_locked: src.skipped_locked, portable_evidence: p.portable_evidence });
       }
       const body = Body.parse(raw);
       const src = toJsonl(body, agent, lock);
