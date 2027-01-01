@@ -332,5 +332,8 @@ describe("MB-001 discovery runs never qualify a release", () => {
     expect(legacy.reasons.map((r) => r.code)).toContain("discovery_only");
     expect(control.evaluation_status).not.toBe("INSUFFICIENT_EVIDENCE");
     expect(legacy.evaluation_status).toBe("INSUFFICIENT_EVIDENCE");
+    const realData = (g: typeof legacy) => g.checks.find((c) => c.id === "real_data")?.status;
+    expect(realData(control)).toBe("pass");
+    expect(realData(legacy)).toBe("pending");
   });
 });

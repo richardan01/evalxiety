@@ -318,7 +318,10 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
     heldoutBroken ? false : input.heldout.exists ? input.heldout.revealed : true,
     heldoutBroken ? (has("heldout_removed") && !has("heldout_moved_to_dev") && !has("heldout_used_before_reveal") ? "held-out case(s) deleted unrevealed" : "held-out lock bypassed") : input.heldout.exists ? (input.heldout.revealed ? "revealed" : "locked") : "no held-out cases",
   );
-  chk("real_data", "Real agent output (not example data)", !exampleData, exampleData ? "example data" : candidate ? candidate.run.execution_mode : "—");
+  // A discovery file cannot prove a live model produced it (a mock can declare itself non-synthetic or drop its
+  // envelope), so this check never passes for one.
+  const unverified = !exampleData && reasons.some((r) => r.code === "discovery_only");
+  chk("real_data", "Real agent output (not example data)", unverified ? null : !exampleData, exampleData ? "example data" : unverified ? "discovery import: live execution not verified" : candidate ? candidate.run.execution_mode : "—");
   chk("baseline", "Complete baseline on the same cases", baseline && candidate ? baselineUsable : null, baseline ? baseline.run.agent_version : "no baseline run");
   chk("no_critical", "No critical failures (checks or reviewers)", candidate ? !has("critical_check_failed") && !has("human_confirmed_critical") : null, `${critical.length + humanCritical.length} found`);
   chk("pass_all", `≥ ${input.agent.pass_all_threshold * 100}% of cases pass every code check`, rate === null ? null : rate >= input.agent.pass_all_threshold, rate === null ? "undefined" : `${(rate * 100).toFixed(1)}%`);
