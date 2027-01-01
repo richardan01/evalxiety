@@ -350,6 +350,12 @@ export const AgentJudgeResult = z.object({
   label_source: z.literal("llm_judge"),
   cost_usd: z.number().nullable(),
   latency_ms: z.number(),
+  usage: z.object({
+    input_tokens: z.number().int().nonnegative(),
+    output_tokens: z.number().int().nonnegative(),
+    cache_read_input_tokens: z.number().int().nonnegative(),
+    cache_creation_input_tokens: z.number().int().nonnegative(),
+  }).nullable().optional(),
   created_at: z.string(),
 });
 export type AgentJudgeResult = z.infer<typeof AgentJudgeResult>;
