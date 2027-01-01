@@ -14,6 +14,7 @@ import {
   agentAudit,
   freezeVersion,
   getAgentHeldout,
+  getAgentTrace,
   listAgentRuns,
   listFrozenVersions,
   saveAgentRun,
@@ -132,16 +133,37 @@ export async function importRun(req: ImportRequest): Promise<{ run: AgentRun; cr
   const frozen = await currentFrozen(agent, req.actor);
 
   const source_hash = sha256({ text: req.text, agent_version: req.agent_version, frozen: frozen.content_hash });
-  const existing = (await listAgentRuns(agent.agent_id)).find((r) => r.source_hash === source_hash);
+  const previousRuns = await listAgentRuns(agent.agent_id);
+  const existing = previousRuns.find((r) => r.source_hash === source_hash);
   if (existing) return { run: existing, created: false, missing_case_ids: parsed.missing_case_ids };
 
+  const external = parsed.external_evidence;
+  // Partial and complete snapshots remain immutable. Reject external identity reuse with changed setup.
+  if (external && previousRuns.some((r) => r.external_run_id === external.external_run_id &&
+      (r.external_manifest_hash !== external.manifest_hash || r.frozen_hash !== frozen.content_hash ||
+       r.execution_origin !== external.execution_origin || r.agent_version !== req.agent_version))) {
+    throw new ImportValidationError([{ line: 0, message: "External run identity already exists with different manifest, cases, origin or version label." }], false);
+  }
+  if (external) {
+    for (const prior of previousRuns.filter(r => r.external_run_id === external.external_run_id)) {
+      for (const { line, value } of parsed.lines) {
+        const traceId = prior.trace_ids[value.case_id];
+        if (!traceId) continue;
+        const trace = await getAgentTrace(agent.agent_id, traceId);
+        if (!trace || trace.metadata.evalxiety_record_hash !== sha256(value)) {
+          throw new ImportValidationError([{ line, message: "An existing external case has different evidence or is missing. Use a new external run; prior reviews are preserved." }], false);
+        }
+      }
+    }
+  }
+  const discovery = !!external || agent.config.name === "MB-001 discovery";
   const run_id = newId("arun");
   const now = new Date().toISOString();
   const caseById = new Map(agent.cases.map((c) => [c.case_id, c]));
   const trace_ids: Record<string, string> = {};
   let anyExample = agent.config.example;
   for (const { value: l } of parsed.lines) {
-    const data_origin = originOf(agent, l.metadata);
+    const data_origin = external?.execution_origin === "mock" ? "example" : originOf(agent, l.metadata);
     anyExample ||= data_origin === "example";
     const trace: AgentTrace = {
       trace_id: newId("atr"),
@@ -161,7 +183,7 @@ export async function importRun(req: ImportRequest): Promise<{ run: AgentRun; cr
       execution_error: l.error || (!agent.config.allow_empty_output && isEmptyOutput(l.output) ? "The agent returned no output" : null),
       data_origin,
       // Keys outside the trace contract are kept, not dropped.
-      metadata: { ...Object.fromEntries(Object.entries(l).filter(([k]) => !CONTRACT_KEYS.has(k))), ...(l.metadata ?? {}) },
+      metadata: { ...Object.fromEntries(Object.entries(l).filter(([k]) => !CONTRACT_KEYS.has(k))), ...(l.metadata ?? {}), ...(external ? { evalxiety_record_hash: sha256(l) } : {}) },
     };
     await saveAgentTrace(trace);
     trace_ids[l.case_id] = trace.trace_id;
@@ -175,6 +197,8 @@ export async function importRun(req: ImportRequest): Promise<{ run: AgentRun; cr
     created_by: req.actor,
     execution_mode: "imported",
     data_origin: anyExample ? "example" : "real",
+    ...(discovery ? { evidence_stage: "discovery" as const } : {}),
+    ...(external ? { external_run_id: external.external_run_id, external_manifest_hash: external.manifest_hash, execution_origin: external.execution_origin } : {}),
     frozen_version: frozen.version,
     frozen_hash: frozen.content_hash,
     case_ids: visibleCases(agent, lock).map((c) => c.case_id).sort(),
@@ -190,6 +214,7 @@ export async function importRun(req: ImportRequest): Promise<{ run: AgentRun; cr
     agent_version: req.agent_version,
     traces: parsed.lines.length,
     missing_case_ids: parsed.missing_case_ids,
+    ...(external ? { external_run_id: external.external_run_id, execution_origin: external.execution_origin, evidence_stage: external.evidence_stage } : {}),
     frozen_version: frozen.version,
   });
   return { run, created: true, missing_case_ids: parsed.missing_case_ids };
