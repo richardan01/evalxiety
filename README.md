@@ -46,6 +46,15 @@ two.
 
 ![Release gate: No ship](docs/screenshots/release-gate.png)
 
+## How to validate a new evaluator
+
+Proposed review protocol, adapted from [Hamel Husain and Shreya Shankar](https://hamel.dev/blog/posts/evals-faq/). The synthetic result above uses code checks. Judge validation remains open.
+
+1. A domain owner reads development traces, writes open-ended observations and groups recurring failures. Prioritize failures by frequency and consequence.
+2. Encode explicit rules in code. For subjective failures, define a binary criterion with examples. Record disagreements and the rationale for each resolved label.
+3. Split by case family before tuning. Keep the final test set untouched. With failure as the positive class, report failures caught / actual failures and acceptable outputs passed / actual acceptable outputs. Show counts and mark empty denominators as unavailable.
+4. Inspect every missed mandatory approval. A confirmed miss blocks release even if the aggregate score improves.
+
 ## How it works
 
 Evalxiety follows the eval method from Hamel Husain and Shreya Shankar:
