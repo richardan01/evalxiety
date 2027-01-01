@@ -10,6 +10,7 @@
  * `data_origin: "example"` marks starter-kit data, which — like mock output — is never release evidence.
  */
 import { z } from "zod";
+import { PortableEvidence, PortableRunEvidence } from "./portable-evidence";
 import { Severity } from "../domain/schemas";
 
 export const AGENT_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -252,6 +253,7 @@ export const ImportedTraceLine = z
     error: z.string().nullable().optional(),
     timestamp: z.string().optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
+    portable_evidence: PortableEvidence.optional(),
   })
   .refine((l) => l.output !== undefined || Boolean(l.error), {
     message: "each line needs an `output` (or an `error` if the agent failed on this case)",
@@ -281,6 +283,7 @@ export const AgentRun = z.object({
   status: z.enum(["running", "completed", "failed"]),
   /** sha256 of the imported file, so importing the same file twice returns the same run. */
   source_hash: z.string().nullable().default(null),
+  portable_evidence: PortableRunEvidence.optional(),
   notes: z.string().nullable().default(null),
 });
 export type AgentRun = z.infer<typeof AgentRun>;

@@ -1,0 +1,7 @@
+{
+  "name": "MB-001 discovery",
+  "example": true,
+  "description": "Mock responses for the portable evidence v1 contract.",
+  "checks": [],
+  "min_reviewed_traces": 15
+}

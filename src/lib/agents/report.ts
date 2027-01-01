@@ -95,6 +95,13 @@ export function reportMarkdown(view: ReportView, now: Date = new Date()): string
 
   out.push("", "## What was compared", "", `- New version: ${runLine(candidate)}`, `- Current version: ${runLine(baseline)}`);
 
+  for (const run of [candidate, baseline]) {
+    const source = run?.portable_evidence;
+    if (source) {
+      out.push(`- Portable evidence v${source.schema_version} \`${source.run_id}\` (dataset ${source.dataset.version}, SHA-256 \`${source.dataset.sha256}\`; ${source.synthetic ? "synthetic responses" : "discovery responses"}).`);
+    }
+  }
+
   out.push("", "## Results", "");
   if (candidate) {
     out.push(
