@@ -4,7 +4,8 @@
  */
 import { sha256 } from "../storage/store";
 import type { FrozenVersion, HeldoutState } from "./schemas";
-import { portableDatasetDigest, portableRunEvidence, validatePortableRow, type PortableEvidence, type PortableRunEvidence } from "./portable-evidence";
+import { z } from "zod";
+import { portableRunEvidence, validatePortableRow, type PortableEvidence, type PortableRunEvidence } from "./portable-evidence";
 import { formatZodIssues, jsonError } from "./config";
 import { ImportedTraceLine, type AgentCase, type LoadedAgent } from "./schemas";
 
@@ -100,6 +101,19 @@ export function visibleCases(agent: LoadedAgent, lock: LockState): AgentCase[] {
 /** Locked held-out cases: the ones a reveal would unlock. */
 export function revealableCases(agent: LoadedAgent, lock: LockState): AgentCase[] {
   return agent.cases.filter((c) => c.split === "heldout" && lock.locked.has(c.case_id));
+}
+
+const Messages = z.strictObject({ messages: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), content: z.string() })).min(1) });
+
+/** The wire digest covers exactly what was sent to the experiment model. */
+function portableDatasetDigest(cases: ReadonlyArray<{ case_id: string; split: string; input: unknown }>): string | null {
+  const normalized = [];
+  for (const c of [...cases].sort((a, b) => (a.case_id < b.case_id ? -1 : 1))) {
+    const input = Messages.safeParse(c.input);
+    if (!input.success || c.split !== "dev") return null;
+    normalized.push([c.case_id, c.split, input.data.messages.map((turn) => [turn.role, turn.content])]);
+  }
+  return sha256(JSON.stringify(normalized));
 }
 
 export const MAX_IMPORT_BYTES = 9 * 1024 * 1024;

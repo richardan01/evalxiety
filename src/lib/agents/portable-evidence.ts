@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { sha256 } from "../storage/store";
 
 const text = z.string().trim().min(1).max(256);
 const time = z.iso.datetime({ offset: true });
@@ -50,19 +49,6 @@ const PortableRunIdentity = z.object(PortableEvidence.pick({
 }).shape);
 export const PortableRunEvidence = PortableRunIdentity.extend({ unknown_fields: z.array(z.string()) });
 export type PortableRunEvidence = z.infer<typeof PortableRunEvidence>;
-
-const Messages = z.strictObject({ messages: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), content: z.string() })).min(1) });
-
-/** The wire digest covers exactly what was sent to the experiment model. */
-export function portableDatasetDigest(cases: ReadonlyArray<{ case_id: string; split: string; input: unknown }>): string | null {
-  const normalized = [];
-  for (const c of [...cases].sort((a, b) => (a.case_id < b.case_id ? -1 : 1))) {
-    const input = Messages.safeParse(c.input);
-    if (!input.success || c.split !== "dev") return null;
-    normalized.push([c.case_id, c.split, input.data.messages.map((turn) => [turn.role, turn.content])]);
-  }
-  return sha256(JSON.stringify(normalized));
-}
 
 type TraceAliases = { case_id: string; output?: unknown; error?: string | null; model_id?: string; timestamp?: string; latency_ms?: number; cost_usd?: number };
 
