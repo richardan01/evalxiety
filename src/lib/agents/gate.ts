@@ -142,8 +142,13 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
   if (exampleData) add("example_data", "INSUFFICIENT_EVIDENCE", "The selected evidence includes example output. Use real agent output to qualify a release.");
 
   const portable = [candidate?.run.portable_evidence, baseline?.run.portable_evidence].filter((e) => e !== undefined);
-  if (portable.length) {
+  // Runs imported before portable evidence carry no envelope, so the MB-001 agent name marks them too. Decided here
+  // rather than at import, so already-saved runs are covered without rewriting them.
+  const legacyDiscovery = input.agent.name.startsWith("MB-001 discovery");
+  if (portable.length || legacyDiscovery) {
     add("discovery_only", "INSUFFICIENT_EVIDENCE", "MB-001 discovery runs use development cases and cannot qualify a release.");
+  }
+  if (portable.length) {
     const unknown = [...new Set(portable.flatMap((e) => e.unknown_fields))].sort();
     if (unknown.length) add("portable_unknowns", "WARNING", `Portable evidence has unknown values for ${unknown.join(", ")}.`);
   }
