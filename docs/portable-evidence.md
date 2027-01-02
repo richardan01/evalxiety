@@ -57,6 +57,26 @@ unknown cost stays unknown. A missing required envelope key rejects the
 import with a line number. Portable discovery remains insufficient for
 release approval even when every response is present.
 
+## What an import is checked against
+
+A new file is compared with what the agent already holds. A conflict rejects
+the whole file and changes nothing stored.
+
+| Case | Result |
+| --- | --- |
+| The same rows again | The existing run is returned |
+| A partial snapshot, then the complete one | Two runs with the same source `run_id`; the partial one and its reviews stay as they were |
+| A different output, provider response ID, usage, cost, timing, evidence or tool call for an answered case | Rejected. A change of `telemetry_status` alone is accepted, as is an answer to a request that was unresolved before |
+| Different run provenance (synthetic flag, model, parameters, dataset) for the same source run | Rejected |
+| A response already held under another experiment ID | Rejected. Keep one `evidence-id.json` per run |
+| Evidence identity outside the top-level `portable_evidence` object, including the retired `evalxiety_evidence` key | Rejected |
+
+Runs exported before `portable_evidence` are recognised by the agent name
+(`MB-001 discovery…`) or by the runner's row shape in stored trace metadata,
+and cannot qualify a release. Both rules read what is in the file. Someone who
+edits the file and renames the agent can still remove them, because a file
+alone cannot prove where it came from.
+
 ## Evaluator tracing
 
 Only `EVALXIETY_LANGFUSE_ENABLED=true` enables the optional generic judge

@@ -50,7 +50,17 @@ const PortableRunIdentity = z.object(PortableEvidence.pick({
 export const PortableRunEvidence = PortableRunIdentity.extend({ unknown_fields: z.array(z.string()) });
 export type PortableRunEvidence = z.infer<typeof PortableRunEvidence>;
 
-type TraceAliases = { case_id: string; output?: unknown; error?: string | null; model_id?: string; timestamp?: string; latency_ms?: number; cost_usd?: number };
+/**
+ * MB-001 files exported before `portable_evidence` still carry the producer's case shape in each row's metadata.
+ * Read from stored traces, so it covers runs already imported and survives renaming the agent.
+ */
+export function isLegacyMb001Trace(caseId: string, metadata: Record<string, unknown>): boolean {
+  const { family_id, variant, backend } = metadata;
+  return typeof family_id === "string" && PortableEvidence.shape.variant.safeParse(variant).success &&
+    caseId === `${family_id}-${variant}` && (backend === "openrouter" || backend === "ollama");
+}
+
+type TraceAliases ={ case_id: string; output?: unknown; error?: string | null; model_id?: string; timestamp?: string; latency_ms?: number; cost_usd?: number };
 
 export function validatePortableRow(v: PortableEvidence, line: TraceAliases): string | null {
   if (![0, 1].some((slot) => v.run_id === `${v.experiment_id}/model-${slot}`) ||

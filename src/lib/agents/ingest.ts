@@ -149,6 +149,13 @@ export function parseImport(text: string, agent: LoadedAgent, lock: LockState): 
       return;
     }
     const v = parsed.data;
+    // Discovery identity anywhere but the top-level envelope would be stored unread, and the answers would count as
+    // ordinary real output. `evalxiety_evidence` is the retired pre-v1 format.
+    const meta = v.metadata ?? {};
+    if ("evalxiety_evidence" in v || "evalxiety_evidence" in meta || "portable_evidence" in meta) {
+      problems.push({ line, message: "Evidence identity is only read from the top-level `portable_evidence` object. Re-export with the current AI-Product-Lab runner." });
+      return;
+    }
     const c = byId.get(v.case_id);
     if (!c) {
       const known = agent.cases.slice(0, 5).map((x) => x.case_id).join(", ");

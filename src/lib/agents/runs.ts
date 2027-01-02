@@ -10,6 +10,7 @@ import { isEmptyOutput } from "./checks";
 import { assertSafeConnection, callAgent, mapLimit, redactSecrets, referencedEnv, resolveHeaders } from "./http";
 import { agentEnv } from "./secrets";
 import { caseInputHash, computeLockState, hashAgentCases, parseImport, visibleCases, type ImportProblem, type LockState } from "./ingest";
+import { lineageProblems } from "./lineage";
 import {
   agentAudit,
   freezeVersion,
@@ -142,10 +143,11 @@ async function importRunUnlocked(req: ImportRequest): Promise<{ run: AgentRun; c
   const existing = previousRuns.find((r) => r.source_hash === source_hash);
   if (existing) return { run: existing, created: false, missing_case_ids: parsed.missing_case_ids };
 
-  // One source run cannot be both mock and real: a re-import that flips the flag would relabel mock answers.
-  const source = parsed.portable_evidence;
-  if (source && previousRuns.some((r) => r.portable_evidence?.run_id === source.run_id && r.portable_evidence.synthetic !== source.synthetic)) {
-    throw new ImportValidationError([{ line: 0, message: "This source run was already imported with a different synthetic flag. Nothing was imported." }], false);
+  // Checked before anything is saved: changed answers, changed provenance (a flipped synthetic flag included) and
+  // responses already held under another experiment ID are refused.
+  if (parsed.portable_evidence) {
+    const conflicts = await lineageProblems(agent.agent_id, parsed.portable_evidence, parsed.lines, previousRuns);
+    if (conflicts.length) throw new ImportValidationError(conflicts, false);
   }
 
   const run_id = parsed.portable_evidence ? `arun_${source_hash.slice(0, 24)}` : newId("arun");

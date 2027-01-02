@@ -31,6 +31,8 @@ export interface AgentGateInput {
     /** Held-out content some run traced before it was revealed. */
     used_before_reveal?: string[];
   };
+  /** A selected run holds answers shaped like an MB-001 export from before portable evidence. */
+  legacy_discovery_traces?: boolean;
   /** matches_expected checks that can't apply to some cases because their `expected` lacks the field (typo?). */
   check_gaps?: Array<{ evaluator_id: string; field: string; case_ids: string[] }>;
   /** Hash of the current cases and of the latest frozen version (null = never frozen). */
@@ -142,9 +144,9 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
   if (exampleData) add("example_data", "INSUFFICIENT_EVIDENCE", "The selected evidence includes example output. Use real agent output to qualify a release.");
 
   const portable = [candidate?.run.portable_evidence, baseline?.run.portable_evidence].filter((e) => e !== undefined);
-  // Runs imported before portable evidence carry no envelope, so the MB-001 agent name marks them too. Decided here
-  // rather than at import, so already-saved runs are covered without rewriting them.
-  const legacyDiscovery = input.agent.name.startsWith("MB-001 discovery");
+  // Runs imported before portable evidence carry no envelope, so the MB-001 agent name and the producer's row shape
+  // mark them too. Decided here rather than at import, so already-saved runs are covered without rewriting them.
+  const legacyDiscovery = input.agent.name.startsWith("MB-001 discovery") || input.legacy_discovery_traces === true;
   if (portable.length || legacyDiscovery) {
     add("discovery_only", "INSUFFICIENT_EVIDENCE", "MB-001 discovery runs use development cases and cannot qualify a release.");
   }

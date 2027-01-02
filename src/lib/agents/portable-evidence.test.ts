@@ -116,7 +116,10 @@ it("keeps failed and missing cases insufficient and separates unknown cost from 
   expect(incomplete.run.portable_evidence?.unknown_fields).toContain("cost_usd");
   const trace = await agentTraceDetail(agentId, incomplete.run.trace_ids[first.case_id]);
   expect(trace?.trace.cost_usd).toBeNull();
-  const zero = { ...first, cost_usd: 0, portable_evidence: { ...first.portable_evidence!, cost_usd: 0 } };
+  // A different experiment: the same response can't come back with another cost (see evidence-assurance.test.ts).
+  const experiment_id = "22222222-2222-4222-8222-222222222222";
+  const zero = { ...first, cost_usd: 0, portable_evidence: { ...first.portable_evidence!, cost_usd: 0, experiment_id,
+    run_id: `${experiment_id}/model-0`, correlation_id: `${experiment_id}/model-0/${first.case_id}`, generation_id: "gen-free" } };
   const free = await importText(serialize([zero]), "zero");
   expect((await agentTraceDetail(agentId, free.run.trace_ids[first.case_id]))?.trace.cost_usd).toBe(0);
   const view = await agentOverview(agentId, { candidate: incomplete.run.run_id, baseline: baseline.run.run_id });
