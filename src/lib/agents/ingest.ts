@@ -14,6 +14,14 @@ export interface ImportProblem {
   message: string;
 }
 
+const CONTRACT_KEYS = new Set(["case_id", "output", "evidence", "tool_calls", "model_id", "latency_ms", "cost_usd", "error", "timestamp", "metadata", "portable_evidence"]);
+
+/** What a line's trace keeps as metadata: keys outside the trace contract, then its own `metadata`, which wins. */
+export const lineMetadata = (line: Record<string, unknown> & { metadata?: Record<string, unknown> }): Record<string, unknown> => ({
+  ...Object.fromEntries(Object.entries(line).filter(([k]) => !CONTRACT_KEYS.has(k))),
+  ...(line.metadata ?? {}),
+});
+
 export interface ParsedImport {
   lines: Array<{ line: number; value: ImportedTraceLine }>;
   problems: ImportProblem[];

@@ -281,6 +281,33 @@ describe("one provider response, one answer", () => {
     },
   );
 
+  it.each(["unanswered first", "unanswered late"])("does not count an unanswered row that kept its response ID: %s", async (order) => {
+    const rows = await source();
+    const unanswered: Line = { case_id: rows[0].case_id, error: "request_unresolved", portable_evidence: { ...rows[0].portable_evidence!, status: "error" } };
+    const [first, second] = order === "unanswered first" ? [[unanswered], rows] : [rows, [unanswered]];
+    await importLines(first);
+    expect((await importLines(second)).created).toBe(true);
+  });
+
+  it("tells a text answer from structured output under the same response ID", async () => {
+    const rows = legacy(await source());
+    const answering = (output: unknown) => [{ ...rows[0], output }, ...rows.slice(1)];
+    await importLines(answering("42"), "first");
+    await expect(importLines(answering(42), "second")).rejects.toMatchObject({
+      problems: [{ line: 1, message: expect.stringContaining("provider response ID") }],
+    });
+  });
+
+  it("reads a legacy row that keeps the runner's fields at the top level, as it will be stored", async () => {
+    const flat = (await source()).map(({ case_id, output, metadata }) => ({ ...metadata, case_id, output }));
+    await importLines(flat, "first");
+    const before = await stored();
+    await expect(importLines([{ ...flat[0], output: "a different answer" }, ...flat.slice(1)], "second")).rejects.toMatchObject({
+      problems: [{ line: 1, message: expect.stringContaining("provider response ID") }],
+    });
+    expect(await stored()).toEqual(before);
+  });
+
   it("accepts the same answers arriving again in the other shape", async () => {
     const rows = await source();
     await importLines(legacy(rows), "legacy");

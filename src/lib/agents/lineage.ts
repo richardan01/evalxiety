@@ -3,7 +3,7 @@
  * conflict rejects the whole new file and leaves earlier runs, traces and reviews as they were.
  */
 import { sha256 } from "../storage/store";
-import type { ImportProblem, ParsedImport } from "./ingest";
+import { lineMetadata, type ImportProblem, type ParsedImport } from "./ingest";
 import { isLegacyMb001Trace, PortableEvidence, type PortableRunEvidence } from "./portable-evidence";
 import { getAgentTrace } from "./repo";
 import type { AgentRun } from "./schemas";
@@ -18,6 +18,9 @@ function answerHash(output: unknown, evidence: unknown, tool_calls: unknown, env
 }
 
 const runIdentity = (run: PortableRunEvidence) => sha256({ ...run, unknown_fields: [] });
+
+/** Wrapped, because a bare string is hashed as it is and would match the JSON value it spells. */
+const outputHash = (output: unknown) => sha256({ output: output ?? null });
 
 /** The provider's ID for an answer, from the envelope or from the runner's legacy row. Local models send none. */
 function providerResponseId(caseId: string, envelope: PortableEvidence | undefined, metadata: Record<string, unknown>): string | null {
@@ -38,7 +41,7 @@ export async function lineageProblems(
     return [{ line: 0, message: "This source run was already imported with different provenance (synthetic flag, model, parameters or dataset)." }];
   }
 
-  const ids = new Map(lines.map(({ line, value: v }) => [line, providerResponseId(v.case_id, v.portable_evidence, v.metadata ?? {})]));
+  const ids = new Map(lines.map(({ line, value: v }) => [line, providerResponseId(v.case_id, v.portable_evidence, lineMetadata(v))]));
   if (!source && [...ids.values()].every((id) => id === null)) return [];
 
   const answered = lines.filter(({ value }) => value.portable_evidence?.status === "ok");
@@ -57,7 +60,8 @@ export async function lineageProblems(
       const trace = await getAgentTrace(agentId, traceId);
       const stored = PortableEvidence.safeParse(trace?.metadata.portable_evidence);
       const id = trace && providerResponseId(caseId, stored.success ? stored.data : undefined, trace.metadata);
-      if (id) onFile.set(id, (onFile.get(id) ?? new Set()).add(sha256(trace.output ?? null)));
+      // A request that got no answer leaves nothing to contradict, even when it kept an ID.
+      if (id && trace.output !== null) onFile.set(id, (onFile.get(id) ?? new Set()).add(outputHash(trace.output)));
       // The checks below compare envelopes, so they need one on both sides.
       if (!source || !run.portable_evidence) continue;
       const incoming = byCase.get(caseId);
@@ -87,7 +91,8 @@ export async function lineageProblems(
   }
   for (const { line, value: v } of lines) {
     const answers = onFile.get(ids.get(line) ?? "");
-    if (answers && !answers.has(sha256(v.output ?? null)) && !problems.has(line)) {
+    const unanswered = Boolean(v.error) && (v.output ?? null) === null;
+    if (answers && !unanswered && !answers.has(outputHash(v.output)) && !problems.has(line)) {
       problems.set(line, `"${v.case_id}" carries a provider response ID that is already on file with a different answer.`);
     }
   }

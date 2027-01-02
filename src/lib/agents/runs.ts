@@ -9,7 +9,7 @@ import { newId, sha256, withLock } from "../storage/store";
 import { isEmptyOutput } from "./checks";
 import { assertSafeConnection, callAgent, mapLimit, redactSecrets, referencedEnv, resolveHeaders } from "./http";
 import { agentEnv } from "./secrets";
-import { caseInputHash, computeLockState, hashAgentCases, parseImport, visibleCases, type ImportProblem, type LockState } from "./ingest";
+import { caseInputHash, computeLockState, hashAgentCases, lineMetadata, parseImport, visibleCases, type ImportProblem, type LockState } from "./ingest";
 import { lineageProblems } from "./lineage";
 import {
   agentAudit,
@@ -87,8 +87,6 @@ export async function getLockState(agent: LoadedAgent): Promise<LockState> {
   const [frozen, heldout] = await Promise.all([listFrozenVersions(agent.agent_id), getAgentHeldout(agent.agent_id)]);
   return computeLockState(agent, frozen, heldout);
 }
-
-const CONTRACT_KEYS = new Set(["case_id", "output", "evidence", "tool_calls", "model_id", "latency_ms", "cost_usd", "error", "timestamp", "metadata", "portable_evidence"]);
 
 /** The frozen version runs must use now. Freezes v1 on first use; refuses if cases changed since the latest. */
 export async function currentFrozen(agent: LoadedAgent, actor: string): Promise<FrozenVersion> {
@@ -175,8 +173,7 @@ async function importRunUnlocked(req: ImportRequest): Promise<{ run: AgentRun; c
       data_origin,
       // Keys outside the trace contract are kept, not dropped.
       metadata: {
-        ...Object.fromEntries(Object.entries(l).filter(([k]) => !CONTRACT_KEYS.has(k))),
-        ...(l.metadata ?? {}),
+        ...lineMetadata(l),
         ...(l.portable_evidence ? { portable_evidence: l.portable_evidence } : {}),
       },
     };
