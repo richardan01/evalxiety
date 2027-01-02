@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getAgent } from "./config";
 import { parseImport } from "./ingest";
+import { PortableEvidence } from "./portable-evidence";
 import * as judge from "./judge";
 import { listAgentAudit, listAgentJudgeResults } from "./repo";
 import { reportMarkdown } from "./report";
@@ -176,4 +177,10 @@ it("runs the optional judge once, records disabled or failed telemetry, and keep
   const noExport = await agentOverview(agentId, { candidate: disabled.run.run_id });
   const failedExport = await agentOverview(agentId, { candidate: outage.run.run_id });
   expect(noExport.gate.evaluation_status).toBe(failedExport.gate.evaluation_status);
+});
+
+it("accepts the underscored family IDs the producer uses, and still rejects other punctuation", async () => {
+  const evidence = rows(await file(0))[0].portable_evidence!;
+  expect(PortableEvidence.safeParse({ ...evidence, family_id: "small_country" }).success).toBe(true);
+  expect(PortableEvidence.safeParse({ ...evidence, family_id: "small country" }).success).toBe(false);
 });
