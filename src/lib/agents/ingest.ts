@@ -7,6 +7,7 @@ import type { FrozenVersion, HeldoutState } from "./schemas";
 import { z } from "zod";
 import { portableRunEvidence, validatePortableRow, type PortableEvidence, type PortableRunEvidence } from "./portable-evidence";
 import { formatZodIssues, jsonError } from "./config";
+import { validateExternalEvidence, type DiscoveryEvidence } from "./evidence";
 import { ImportedTraceLine, type AgentCase, type LoadedAgent } from "./schemas";
 
 export interface ImportProblem {
@@ -21,7 +22,7 @@ export interface ParsedImport {
   heldout_case_ids: string[];
   /** Visible cases with no line in the file (the run will be incomplete). */
   missing_case_ids: string[];
-  portable_evidence?: PortableRunEvidence;
+  external_evidence?: DiscoveryEvidence;
 }
 
 /**
@@ -124,6 +125,8 @@ export function parseImport(text: string, agent: LoadedAgent, lock: LockState): 
   const byId = new Map(agent.cases.map((c) => [c.case_id, c]));
   const seen = new Map<string, number>();
   const heldout = new Set<string>();
+  let external_evidence: DiscoveryEvidence | undefined;
+  let legacyLines = 0;
   const evidenceRows: PortableEvidence[] = [];
   const generations = new Set<string>();
   let firstRun: PortableRunEvidence | undefined;
@@ -149,6 +152,32 @@ export function parseImport(text: string, agent: LoadedAgent, lock: LockState): 
       return;
     }
     const v = parsed.data;
+    const provenance = validateExternalEvidence(v.metadata, v.case_id);
+    if (Object.prototype.hasOwnProperty.call(v, "evalxiety_evidence")) {
+      problems.push({ line, message: "evalxiety_evidence must be inside metadata." });
+      return;
+    }
+    if (provenance.kind === "invalid") {
+      problems.push({ line, message: provenance.message });
+      return;
+    }
+    if (provenance.kind === "discovery") {
+      const e = provenance.evidence;
+      if (legacyLines || (external_evidence && (
+        e.external_run_id !== external_evidence.external_run_id ||
+        e.manifest_hash !== external_evidence.manifest_hash ||
+        e.execution_origin !== external_evidence.execution_origin))) {
+        problems.push({ line, message: "A discovery import must contain one external run and consistent provenance only." });
+        return;
+      }
+      external_evidence = e;
+    } else {
+      if (external_evidence) {
+        problems.push({ line, message: "Do not mix legacy and versioned discovery records." });
+        return;
+      }
+      legacyLines++;
+    }
     const c = byId.get(v.case_id);
     if (!c) {
       const known = agent.cases.slice(0, 5).map((x) => x.case_id).join(", ");

@@ -275,6 +275,11 @@ export const AgentRun = z.object({
   created_by: z.string().min(1),
   execution_mode: AgentExecutionMode,
   data_origin: z.enum(["real", "example"]),
+  /** Optional for legacy runs. Discovery snapshots can be compared but never qualify for release. */
+  evidence_stage: z.literal("discovery").optional(),
+  external_run_id: z.string().optional(),
+  external_manifest_hash: z.string().optional(),
+  execution_origin: z.enum(["mock", "live", "unverified"]).optional(),
   /** Frozen case-set version this run is pinned to. */
   frozen_version: z.number().int(),
   frozen_hash: z.string(),

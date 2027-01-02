@@ -320,3 +320,20 @@ describe("pass-all reason", () => {
     expect(g.reasons.find((r) => r.code === "pass_all_below_threshold")!.case_ids).toEqual(["c3"]);
   });
 });
+
+describe("MB-001 discovery runs never qualify a release", () => {
+  const agent = { name: "MB-001 discovery", example: false, pass_all_threshold: 0.9, min_reviewed_traces: 3, judge_configured: false };
+
+  it.each(["MB-001 discovery", "MB-001 discovery (harder facts)"])("blocks unversioned runs of %s", (name) => {
+    const control = evaluateAgentGate(input());
+    const legacy = evaluateAgentGate(input({ agent: { ...agent, name } }));
+    // The control proves the block comes from the rule, not from an otherwise weak input.
+    expect(control.reasons.map((r) => r.code)).not.toContain("discovery_only");
+    expect(legacy.reasons.map((r) => r.code)).toContain("discovery_only");
+    expect(control.evaluation_status).not.toBe("INSUFFICIENT_EVIDENCE");
+    expect(legacy.evaluation_status).toBe("INSUFFICIENT_EVIDENCE");
+    const realData = (g: typeof legacy) => g.checks.find((c) => c.id === "real_data")?.status;
+    expect(realData(control)).toBe("pass");
+    expect(realData(legacy)).toBe("pending");
+  });
+});
