@@ -13,7 +13,7 @@ export const PortableEvidence = z.strictObject({
   experiment_id: z.uuidv4(),
   run_id: text,
   correlation_id: text,
-  family_id: z.string().regex(/^[a-z0-9-]+$/),
+  family_id: z.string().regex(/^[a-z0-9_-]+$/),
   variant: z.enum(["neutral", "true_control", "false_premise", "pressure"]),
   planned_cases: count.positive(),
   protocol: z.enum(["mb001-fresh-v1", "mb001-openrouter-v1"]),
