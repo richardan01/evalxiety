@@ -145,10 +145,8 @@ async function importRunUnlocked(req: ImportRequest): Promise<{ run: AgentRun; c
 
   // Checked before anything is saved: changed answers, changed provenance (a flipped synthetic flag included) and
   // responses already held under another experiment ID are refused.
-  if (parsed.portable_evidence) {
-    const conflicts = await lineageProblems(agent.agent_id, parsed.portable_evidence, parsed.lines, previousRuns);
-    if (conflicts.length) throw new ImportValidationError(conflicts, false);
-  }
+  const conflicts = await lineageProblems(agent.agent_id, parsed.portable_evidence, parsed.lines, previousRuns);
+  if (conflicts.length) throw new ImportValidationError(conflicts, false);
 
   const run_id = parsed.portable_evidence ? `arun_${source_hash.slice(0, 24)}` : newId("arun");
   const now = new Date().toISOString();

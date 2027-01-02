@@ -5,7 +5,7 @@
  * fingerprint, so a pasted report can be matched to exactly what was (or wasn't) approved.
  */
 import type { agentOverview } from "./services";
-import { agentJourney, plainVerdict, plural, type JourneyStep, type PlainItem, type PlainVerdict } from "./plain";
+import { agentJourney, approvalNoLongerCounts, plainVerdict, plural, type JourneyStep, type PlainItem, type PlainVerdict } from "./plain";
 
 export type ReportView = Awaited<ReturnType<typeof agentOverview>>;
 type Run = ReportView["runs"][number];
@@ -168,7 +168,9 @@ export function reportMarkdown(view: ReportView, now: Date = new Date()): string
 
   out.push("", "## Decision", "");
   const a = view.gate.latest_approval;
-  if (a && view.gate.approval_state !== "stale") {
+  if (a && approvalNoLongerCounts(view.gate)) {
+    out.push(`- An earlier approval by ${a.approver} on ${fmtDate(a.created_at)} no longer counts: this evidence does not meet the release rules.`);
+  } else if (a && view.gate.approval_state !== "stale") {
     out.push(`- ${a.decision === "approved" ? "Approved" : "Rejected"} by ${a.approver} on ${fmtDate(a.created_at)}${a.notes ? `: “${a.notes}”` : ""}.`);
   } else if (a) {
     out.push(`- The last decision (${a.decision} by ${a.approver}) was for older evidence, so it no longer applies.`);

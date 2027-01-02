@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { getJSON } from "@/lib/client/api";
 import { Button, Callout, StatusPill, cx, fmtDateTime } from "@/components/ui";
-import type { PlainItem } from "@/lib/agents/plain";
+import { approvalNoLongerCounts, type PlainItem } from "@/lib/agents/plain";
 import { judgeLine, reportMarkdown, reviewLines, selectedRuns, verdictOf } from "@/lib/agents/report";
 import type { AgentOverview, RunRow } from "../../types";
 
@@ -288,7 +288,9 @@ export function ReleaseReport({ agentId, candidate, baseline }: { agentId: strin
         </Section>
 
         <Section title="Decision">
-          {approval && view.gate.approval_state !== "stale" ? (
+          {approval && approvalNoLongerCounts(view.gate) ? (
+            <p>An earlier approval by {approval.approver} on {fmtDateTime(approval.created_at)} no longer counts: this evidence does not meet the release rules.</p>
+          ) : approval && view.gate.approval_state !== "stale" ? (
             <p>
               <b>{approval.decision === "approved" ? "Approved" : "Rejected"}</b> by {approval.approver} on {fmtDateTime(approval.created_at)}
               {approval.notes && <>: “{approval.notes}”</>}.

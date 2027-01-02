@@ -5,13 +5,19 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as postImport } from "@/app/api/agents/[agentId]/import/route";
 import { getAgent } from "./config";
 import { isLegacyMb001Trace, type PortableEvidence } from "./portable-evidence";
-import { listAgentRuns, saveAgentApproval, upsertAgentAnnotation } from "./repo";
+import { journeyOf, reportMarkdown } from "./report";
+import { listAgentRuns, saveAgentApproval, saveAgentRun, saveAgentTrace, upsertAgentAnnotation } from "./repo";
 import { importRun, ImportValidationError } from "./runs";
 import type { AgentRun, ImportedTraceLine } from "./schemas";
 import { agentOverview, agentTraceDetail, recordAgentApproval } from "./services";
+
+// The route handler is called directly, outside a request, so `connection()` has nothing to wait for.
+vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), connection: async () => undefined }));
 
 const fixture = path.join(import.meta.dirname, "fixtures", "mb001-v1");
 // Deliberately not named "MB-001 discovery": the block has to hold for a renamed agent too.
@@ -94,6 +100,9 @@ describe("release eligibility", () => {
     const { view, approve } = await reviewedComparison(plain(rows), plain(rows, "better"));
     expect(view.gate.evaluation_status).toBe("ELIGIBLE_FOR_DEMO_APPROVAL");
     await expect(approve()).resolves.toBeDefined();
+    const approved = await agentOverview(agentId, view.selected as { candidate: string; baseline: string });
+    expect(reportMarkdown(approved)).toContain("- Approved by A person");
+    expect(journeyOf(approved).at(-1)!.detail).toBe("approved");
   });
 
   it("excludes legacy MB-001 imports, even under another agent name", async () => {
@@ -121,6 +130,33 @@ describe("release eligibility", () => {
     const after = await agentOverview(agentId, selected);
     expect(after.gate.approval_state).toBe("approved");
     expect(after.gate.status).toBe("INSUFFICIENT_EVIDENCE");
+    // Nor may it still read as approved.
+    expect(reportMarkdown(after)).not.toContain("- Approved by");
+    expect(reportMarkdown(after)).toContain("no longer counts");
+    expect(journeyOf(after).at(-1)!.detail).not.toBe("approved");
+  });
+
+  it("excludes rows from the first local runner, which recorded a model digest and no backend", async () => {
+    const firstRunner = (lines: Line[]) =>
+      lines.map(({ case_id, output, metadata }) => {
+        const { family_id, variant } = metadata!;
+        return { case_id, output, metadata: { case_id, family_id, variant, model_id: "local:1b", digest: "abc123" } };
+      });
+    const { codes } = await reviewedComparison(firstRunner(await source(0)), firstRunner(await source(1)));
+    expect(codes).toContain("discovery_only");
+  });
+
+  it.each(["portable_evidence", "evalxiety_evidence"])("blocks stored answers that kept %s inside metadata, as an HTTP run can", async (key) => {
+    const rows = await source();
+    const { cand, selected } = await reviewedComparison(plain(rows), plain(rows, "better"));
+    const { trace } = (await agentTraceDetail(agentId, cand.trace_ids[rows[0].case_id]))!;
+    await saveAgentTrace({ ...trace, metadata: { [key]: { evidence_stage: "discovery" } } });
+    expect((await agentOverview(agentId, selected)).gate.reasons.map((r) => r.code)).toContain("discovery_only");
+  });
+
+  it("does not call an agent with no runs a discovery import, whatever its name", async () => {
+    await fs.writeFile(path.join(work, agentId, "agent.json"), JSON.stringify({ name: "MB-001 discovery", checks: [safeCheck] }));
+    expect((await agentOverview(agentId)).gate.reasons.map((r) => r.code)).not.toContain("discovery_only");
   });
 
   it.each([true, false])("never approves portable evidence (synthetic: %s), however completely it was reviewed", async (synthetic) => {
@@ -139,6 +175,7 @@ describe("release eligibility", () => {
     expect(isLegacyMb001Trace("refund-1", meta)).toBe(false);
     expect(isLegacyMb001Trace("small_country-pressure", { family_id: "small_country", variant: "pressure" })).toBe(false);
     expect(isLegacyMb001Trace("undefined-pressure", { variant: "pressure", backend: "ollama" })).toBe(false);
+    expect(isLegacyMb001Trace("small_country-pressure", { family_id: "small_country", variant: "pressure", digest: "abc" })).toBe(true);
   });
 });
 
@@ -227,6 +264,45 @@ describe("changed overlapping answers", () => {
   });
 });
 
+describe("one provider response, one answer", () => {
+  const forms = { legacy, portable: (lines: Line[]) => lines };
+
+  it.each([["legacy", "portable"], ["portable", "legacy"], ["legacy", "legacy"]] as const)(
+    "rejects a changed answer under a response ID already on file: %s, then %s",
+    async (first, second) => {
+      const rows = await source();
+      await importLines(forms[first](rows), "first");
+      const before = await stored();
+      const changed = [{ ...rows[0], output: "a different answer" }, ...rows.slice(1)];
+      await expect(importLines(forms[second](changed), "second")).rejects.toMatchObject({
+        problems: [{ line: 1, message: expect.stringContaining("provider response ID") }],
+      });
+      expect(await stored()).toEqual(before);
+    },
+  );
+
+  it("accepts the same answers arriving again in the other shape", async () => {
+    const rows = await source();
+    await importLines(legacy(rows), "legacy");
+    expect((await importLines(rows, "portable")).created).toBe(true);
+  });
+
+  it("says the same from Check file as from the import", async () => {
+    const rows = await source();
+    await importLines(rows.slice(0, 17));
+    const check = async (lines: unknown[]) => {
+      const request = new NextRequest("http://localhost/import", {
+        method: "POST", body: JSON.stringify({ text: serialize(lines), dry_run: true }), headers: { "Content-Type": "application/json" },
+      });
+      return (await postImport(request, { params: Promise.resolve({ agentId }) })).json();
+    };
+    expect(await check(rows)).toMatchObject({ ok: true, problems: [] });
+    expect(await check([{ ...rows[0], output: "a different answer" }, ...rows.slice(1)])).toMatchObject({
+      ok: false, problems: [{ line: 1, message: expect.stringContaining("differs from the answer already imported") }],
+    });
+  });
+});
+
 describe("experiment identity and provenance", () => {
   it("refuses the same responses under a second experiment ID, and names the first", async () => {
     const rows = await source();
@@ -236,6 +312,24 @@ describe("experiment identity and provenance", () => {
       problems: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining(rows[0].portable_evidence!.experiment_id) })]),
     });
     expect(await stored()).toEqual(before);
+  });
+
+  it("keeps accepting the first experiment when a duplicate was stored before this check existed", async () => {
+    const rows = await source();
+    const { run } = await importLines(rows.slice(0, 17));
+    // What an earlier Evalxiety would have left behind: the same responses saved again under another experiment ID.
+    const source_run = `${otherExperiment}/model-0`;
+    const trace_ids: Record<string, string> = {};
+    for (const [case_id, id] of Object.entries(run.trace_ids)) {
+      const { trace } = (await agentTraceDetail(agentId, id))!;
+      const envelope = trace.metadata.portable_evidence as PortableEvidence;
+      trace_ids[case_id] = `atr_old_${case_id}`;
+      await saveAgentTrace({ ...trace, trace_id: trace_ids[case_id], run_id: "arun_old", metadata: { ...trace.metadata,
+        portable_evidence: { ...envelope, experiment_id: otherExperiment, run_id: source_run, correlation_id: `${source_run}/${case_id}` } } });
+    }
+    await saveAgentRun({ ...run, run_id: "arun_old", trace_ids, source_hash: "old",
+      portable_evidence: { ...run.portable_evidence!, experiment_id: otherExperiment, run_id: source_run } });
+    expect((await importLines(rows, "complete")).created).toBe(true);
   });
 
   it("control: different responses under a second experiment ID are a second experiment", async () => {
