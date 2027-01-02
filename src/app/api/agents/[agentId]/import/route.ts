@@ -5,6 +5,8 @@ import { withAgentErrors } from "@/lib/agents/api";
 import { getAgent } from "@/lib/agents/config";
 import { parseTable, tracesFromTable } from "@/lib/agents/csv";
 import { MAX_IMPORT_BYTES, parseImport, type LockState } from "@/lib/agents/ingest";
+import { lineageProblems } from "@/lib/agents/lineage";
+import { listAgentRuns } from "@/lib/agents/repo";
 import type { LoadedAgent } from "@/lib/agents/schemas";
 import { getLockState, importRun, ImportValidationError } from "@/lib/agents/runs";
 
@@ -90,7 +92,9 @@ export async function POST(req: Request, ctx: RouteContext<"/api/agents/[agentId
           throw e;
         }
         const p = parseImport(src.text, agent, lock);
-        return ok({ ok: p.problems.length === 0, problems: p.problems, lines: p.lines.length, missing_case_ids: p.missing_case_ids, skipped_locked: src.skipped_locked, portable_evidence: p.portable_evidence });
+        // The import's own conflict checks, so a file that passes here is not refused there.
+        const problems = p.problems.length ? p.problems : await lineageProblems(agentId, p.portable_evidence, p.lines, await listAgentRuns(agentId));
+        return ok({ ok: problems.length === 0, problems, lines: p.lines.length, missing_case_ids: p.missing_case_ids, skipped_locked: src.skipped_locked, portable_evidence: p.portable_evidence });
       }
       const body = Body.parse(raw);
       const src = toJsonl(body, agent, lock);

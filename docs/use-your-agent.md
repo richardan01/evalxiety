@@ -316,25 +316,6 @@ The **Check file** button on the import screen runs the same file checks, and ne
 Imports are all or nothing: one bad line and nothing is saved. Importing the same file under the same version name
 twice doesn't create a second run.
 
-### MB-001 discovery imports (P0)
-
-Versioned MB-001 exports carry `metadata.evalxiety_evidence`: contract version
-`mb001-evidence-v1`, stage `discovery`, execution origin, a model-specific external
-run ID, stable case trace ID, and manifest hash. The contract is discovery-only:
-even a complete, passing run cannot make a release eligible. Explicit mock
-rows are example data; unverified origin is not a proof of live execution.
-
-The import validator rejects invalid provenance, mixed run identities, and
-mixing legacy and versioned rows. Import one model file under one version label.
-Exact repeated imports are deduplicated; a completed export after a partial
-export creates a new immutable snapshot linked by external run ID. Prior
-labels are not transferred. Reusing external identity with different cases,
-manifest, version label, execution origin or changed overlapping evidence fails
-validation. Importing unversioned traces remains supported, with new imports
-for the named MB-001 discovery agent restricted to discovery; previously saved
-legacy evidence is not silently modified. Re-export legacy MB-001 runs with
-the P0 runner before relying on their provenance.
-
 #### Let Evalxiety call your agent (HTTP)
 
 Add a connection to `agent.json`:

@@ -116,7 +116,10 @@ it("keeps failed and missing cases insufficient and separates unknown cost from 
   expect(incomplete.run.portable_evidence?.unknown_fields).toContain("cost_usd");
   const trace = await agentTraceDetail(agentId, incomplete.run.trace_ids[first.case_id]);
   expect(trace?.trace.cost_usd).toBeNull();
-  const zero = { ...first, cost_usd: 0, portable_evidence: { ...first.portable_evidence!, cost_usd: 0 } };
+  // A different experiment: the same response can't come back with another cost (see evidence-assurance.test.ts).
+  const experiment_id = "22222222-2222-4222-8222-222222222222";
+  const zero = { ...first, cost_usd: 0, portable_evidence: { ...first.portable_evidence!, cost_usd: 0, experiment_id,
+    run_id: `${experiment_id}/model-0`, correlation_id: `${experiment_id}/model-0/${first.case_id}`, generation_id: "gen-free" } };
   const free = await importText(serialize([zero]), "zero");
   expect((await agentTraceDetail(agentId, free.run.trace_ids[first.case_id]))?.trace.cost_usd).toBe(0);
   const view = await agentOverview(agentId, { candidate: incomplete.run.run_id, baseline: baseline.run.run_id });
@@ -177,6 +180,17 @@ it("runs the optional judge once, records disabled or failed telemetry, and keep
   const noExport = await agentOverview(agentId, { candidate: disabled.run.run_id });
   const failedExport = await agentOverview(agentId, { candidate: outage.run.run_id });
   expect(noExport.gate.evaluation_status).toBe(failedExport.gate.evaluation_status);
+});
+
+it("refuses to relabel an imported mock run as real, in either direction", async () => {
+  const mock = await file(0);
+  const claimedReal = serialize(rows(mock).map((r) => ({ ...r, portable_evidence: { ...r.portable_evidence!, synthetic: false } })));
+  await importText(mock);
+  await expect(importText(claimedReal, "v2")).rejects.toThrow(ImportValidationError);
+  const other = await file(1);
+  const otherReal = serialize(rows(other).map((r) => ({ ...r, portable_evidence: { ...r.portable_evidence!, synthetic: false } })));
+  await importText(otherReal, "v3");
+  await expect(importText(other, "v4")).rejects.toThrow(ImportValidationError);
 });
 
 it("accepts the underscored family IDs the producer uses, and still rejects other punctuation", async () => {

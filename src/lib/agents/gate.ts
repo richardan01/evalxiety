@@ -31,6 +31,8 @@ export interface AgentGateInput {
     /** Held-out content some run traced before it was revealed. */
     used_before_reveal?: string[];
   };
+  /** A selected run holds stored answers that are discovery evidence although its run record does not say so. */
+  discovery_traces?: boolean;
   /** matches_expected checks that can't apply to some cases because their `expected` lacks the field (typo?). */
   check_gaps?: Array<{ evaluator_id: string; field: string; case_ids: string[] }>;
   /** Hash of the current cases and of the latest frozen version (null = never frozen). */
@@ -142,9 +144,10 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
   if (exampleData) add("example_data", "INSUFFICIENT_EVIDENCE", "The selected evidence includes example output. Use real agent output to qualify a release.");
 
   const portable = [candidate?.run.portable_evidence, baseline?.run.portable_evidence].filter((e) => e !== undefined);
-  // Runs imported before portable evidence carry no envelope, so the MB-001 agent name marks them too. Decided here
-  // rather than at import, so already-saved runs are covered without rewriting them.
-  const legacyDiscovery = input.agent.name.startsWith("MB-001 discovery");
+  // Runs imported before portable evidence carry no envelope, so the MB-001 agent name and the producer's row shape
+  // mark them too. Decided here rather than at import, so already-saved runs are covered without rewriting them.
+  const namedDiscovery = input.agent.name.startsWith("MB-001 discovery") && Boolean(candidate || baseline);
+  const legacyDiscovery = namedDiscovery || input.discovery_traces === true;
   if (portable.length || legacyDiscovery) {
     add("discovery_only", "INSUFFICIENT_EVIDENCE", "MB-001 discovery runs use development cases and cannot qualify a release.");
   }
@@ -152,9 +155,6 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
     const unknown = [...new Set(portable.flatMap((e) => e.unknown_fields))].sort();
     if (unknown.length) add("portable_unknowns", "WARNING", `Portable evidence has unknown values for ${unknown.join(", ")}.`);
   }
-
-  const discoveryData = candidate?.run.evidence_stage === "discovery" || baseline?.run.evidence_stage === "discovery";
-  if (discoveryData) add("discovery_evidence", "INSUFFICIENT_EVIDENCE", "Discovery runs are for research and cannot qualify for a release decision. Use separate validation evidence.");
 
   // ---- Baseline -----------------------------------------------------------------
   let comparison: RunComparison | null = null;
@@ -349,8 +349,10 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
 function nextStep(reasons: GateReason[], input: AgentGateInput, approval: AgentGateResult["approval_state"]): string {
   const has = (c: string) => reasons.some((r) => r.code === c);
   const reviewOpen = has("insufficient_human_review") || has("unresolved_required_reviews");
-  if (has("discovery_evidence")) return "Review the discovery outputs and investigate failures; gather separate validation evidence before release approval.";
-  if (has("example_data")) {
+  if (has("discovery_only") && !reasons.some((r) => r.level === "NO_SHIP")) {
+    return "Compare and review the discovery runs. Import release evidence from a suitable test set before requesting approval.";
+  }
+  if (has("example_data") && !reasons.some((r) => r.level === "NO_SHIP")) {
     if (!input.candidate && !input.baseline) return "Starter kit: import traces.v1-baseline.jsonl as v1 (Add a test → Import a file).";
     if (!input.candidate) return "Now import traces.v2-candidate.jsonl as v2.";
     return "This is the starter kit: compare the runs and try reviewing a trace. To evaluate your own agent, use Connect your agent on the Your agents page (or copy the blank template agents/_template).";

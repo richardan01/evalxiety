@@ -7,13 +7,20 @@ import type { FrozenVersion, HeldoutState } from "./schemas";
 import { z } from "zod";
 import { portableRunEvidence, validatePortableRow, type PortableEvidence, type PortableRunEvidence } from "./portable-evidence";
 import { formatZodIssues, jsonError } from "./config";
-import { validateExternalEvidence, type DiscoveryEvidence } from "./evidence";
 import { ImportedTraceLine, type AgentCase, type LoadedAgent } from "./schemas";
 
 export interface ImportProblem {
   line: number;
   message: string;
 }
+
+const CONTRACT_KEYS = new Set(["case_id", "output", "evidence", "tool_calls", "model_id", "latency_ms", "cost_usd", "error", "timestamp", "metadata", "portable_evidence"]);
+
+/** What a line's trace keeps as metadata: keys outside the trace contract, then its own `metadata`, which wins. */
+export const lineMetadata = (line: Record<string, unknown> & { metadata?: Record<string, unknown> }): Record<string, unknown> => ({
+  ...Object.fromEntries(Object.entries(line).filter(([k]) => !CONTRACT_KEYS.has(k))),
+  ...(line.metadata ?? {}),
+});
 
 export interface ParsedImport {
   lines: Array<{ line: number; value: ImportedTraceLine }>;
@@ -22,7 +29,7 @@ export interface ParsedImport {
   heldout_case_ids: string[];
   /** Visible cases with no line in the file (the run will be incomplete). */
   missing_case_ids: string[];
-  external_evidence?: DiscoveryEvidence;
+  portable_evidence?: PortableRunEvidence;
 }
 
 /**
@@ -125,8 +132,6 @@ export function parseImport(text: string, agent: LoadedAgent, lock: LockState): 
   const byId = new Map(agent.cases.map((c) => [c.case_id, c]));
   const seen = new Map<string, number>();
   const heldout = new Set<string>();
-  let external_evidence: DiscoveryEvidence | undefined;
-  let legacyLines = 0;
   const evidenceRows: PortableEvidence[] = [];
   const generations = new Set<string>();
   let firstRun: PortableRunEvidence | undefined;
@@ -152,31 +157,12 @@ export function parseImport(text: string, agent: LoadedAgent, lock: LockState): 
       return;
     }
     const v = parsed.data;
-    const provenance = validateExternalEvidence(v.metadata, v.case_id);
-    if (Object.prototype.hasOwnProperty.call(v, "evalxiety_evidence")) {
-      problems.push({ line, message: "evalxiety_evidence must be inside metadata." });
+    // Discovery identity anywhere but the top-level envelope would be stored unread, and the answers would count as
+    // ordinary real output. `evalxiety_evidence` is the retired pre-v1 format.
+    const meta = v.metadata ?? {};
+    if ("evalxiety_evidence" in v || "evalxiety_evidence" in meta || "portable_evidence" in meta) {
+      problems.push({ line, message: "Evidence identity is only read from the top-level `portable_evidence` object. Re-export with the current AI-Product-Lab runner." });
       return;
-    }
-    if (provenance.kind === "invalid") {
-      problems.push({ line, message: provenance.message });
-      return;
-    }
-    if (provenance.kind === "discovery") {
-      const e = provenance.evidence;
-      if (legacyLines || (external_evidence && (
-        e.external_run_id !== external_evidence.external_run_id ||
-        e.manifest_hash !== external_evidence.manifest_hash ||
-        e.execution_origin !== external_evidence.execution_origin))) {
-        problems.push({ line, message: "A discovery import must contain one external run and consistent provenance only." });
-        return;
-      }
-      external_evidence = e;
-    } else {
-      if (external_evidence) {
-        problems.push({ line, message: "Do not mix legacy and versioned discovery records." });
-        return;
-      }
-      legacyLines++;
     }
     const c = byId.get(v.case_id);
     if (!c) {

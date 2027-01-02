@@ -13,6 +13,7 @@ import { checkDefinitions, hasPath, isEmptyOutput, runChecks, type AgentCheckDef
 import { getAgent, loadAgents } from "./config";
 import { evaluateAgentGate, type AgentGateResult } from "./gate";
 import { assertSafeConnection, referencedEnv } from "./http";
+import { isDiscoveryTrace } from "./portable-evidence";
 import { agentEnv } from "./secrets";
 import { caseInputHash, computeLockState, hashAgentCases, revealableCases, type LockState } from "./ingest";
 import { getLockState, maxRunDurationMs } from "./runs";
@@ -284,6 +285,9 @@ async function gateFor(l: Loaded, candidate: AgentRun | null, baseline: AgentRun
       removed_without_reveal: integrity.removed,
       used_before_reveal: integrity.used_before_reveal,
     },
+    discovery_traces: [candidate, baseline].some((run) =>
+      Object.entries(run?.trace_ids ?? {}).some(([caseId, traceId]) => isDiscoveryTrace(caseId, l.traces.get(traceId)?.metadata ?? {})),
+    ),
     current_cases_hash: casesHash,
     check_gaps: checkGaps(l.agent, lock),
     latest_frozen_hash: frozen[frozen.length - 1]?.content_hash ?? null,

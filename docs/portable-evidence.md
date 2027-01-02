@@ -57,6 +57,53 @@ unknown cost stays unknown. A missing required envelope key rejects the
 import with a line number. Portable discovery remains insufficient for
 release approval even when every response is present.
 
+## What an import is checked against
+
+A new file is compared with what the agent already holds. A conflict rejects
+the whole file and changes nothing stored. "Check file" reports the same
+conflicts before you import.
+
+These apply when both the new file and the stored run carry
+`portable_evidence`:
+
+| Case | Result |
+| --- | --- |
+| The same rows again | The existing run is returned |
+| A partial snapshot, then the complete one | Two runs with the same source `run_id`; the partial one and its reviews stay as they were |
+| A different output, provider response ID, usage, cost, timing, evidence or tool call for an answered case | Rejected. A change of `telemetry_status` alone is accepted, as is an answer to a request that was unresolved before |
+| Different run provenance (synthetic flag, model, parameters, dataset) for the same source run | Rejected |
+| A response already held under another experiment ID | Rejected. Keep one `evidence-id.json` per run |
+
+These apply to any file:
+
+| Case | Result |
+| --- | --- |
+| A provider response ID already on file, with a different output | Rejected. Read from the envelope or from the runner's legacy row |
+| Evidence identity outside the top-level `portable_evidence` object, including the retired `evalxiety_evidence` key | Rejected |
+
+What is not caught:
+
+- Local models send no response ID, so a changed answer in a legacy local
+  file is accepted as a new run.
+- An `error` row for a case that was answered before is accepted as a new
+  snapshot, because an older partial file can arrive late. The answered
+  snapshot is not changed.
+- An answer that an older version stored wrongly stays stored, and the genuine
+  file is then refused. Do not edit stored files: import the genuine one into
+  a new agent folder.
+
+## What cannot qualify a release
+
+Any run with `portable_evidence` is discovery evidence. So is a run whose
+stored answers have the MB-001 runner's legacy row shape, or kept a
+`portable_evidence` or `evalxiety_evidence` key inside metadata, and any run
+under an agent named `MB-001 discovery…`. An approval recorded before these
+rules stays in the history but no longer reads as approved.
+
+These rules read what is in the file. Someone who edits the file and renames
+the agent can still remove them, because a file alone cannot prove where it
+came from.
+
 ## Evaluator tracing
 
 Only `EVALXIETY_LANGFUSE_ENABLED=true` enables the optional generic judge

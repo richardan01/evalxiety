@@ -249,6 +249,10 @@ export function plainVerdict(input: PlainInput): PlainVerdict {
   return { tone, headline, summary, blockers, todo, notes, changes, next: next ?? (gate.status === "ELIGIBLE_FOR_DEMO_APPROVAL" ? { code: "decide", text: "Approve or reject this release.", case_ids: [], where: "approve" } : null) };
 }
 
+/** An approval of this exact evidence that the current release rules do not accept. It is history, not a decision. */
+export const approvalNoLongerCounts = (gate: Pick<AgentGateResult, "status" | "approval_state">) =>
+  gate.approval_state === "approved" && gate.status !== "APPROVED_FOR_DEMO";
+
 /** The agent's journey for Start here: five steps, each done / current / to do. */
 export interface JourneyStep {
   n: number;
@@ -267,7 +271,7 @@ export interface JourneyInput extends PlainInput {
 }
 
 export function agentJourney(input: JourneyInput): JourneyStep[] {
-  const decided = input.gate.approval_state === "approved" || input.gate.approval_state === "rejected";
+  const decided = input.gate.status === "APPROVED_FOR_DEMO" || input.gate.approval_state === "rejected";
   const finalDone = (!input.heldout_exists || input.heldout_revealed) && input.gate.status !== "INSUFFICIENT_EVIDENCE";
   const raw: Array<Omit<JourneyStep, "state"> & { done: boolean }> = [
     { n: 1, title: "Connect your agent", detail: `${plural(input.cases, "test case")}`, done: true, where: "cases" },

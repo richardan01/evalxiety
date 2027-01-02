@@ -21,6 +21,7 @@ import {
   Stat,
   StatusPill,
 } from "@/components/ui";
+import { approvalNoLongerCounts } from "@/lib/agents/plain";
 import type { AgentOverview, DefinitionView, RunRow } from "../types";
 import { CaseEditor } from "./CaseEditor";
 import { ReviewProgress } from "./ReviewProgress";
@@ -151,6 +152,13 @@ function Approval({ view, onChanged }: { view: AgentOverview; onChanged: () => v
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const g = view.gate;
+  if (g.latest_approval && approvalNoLongerCounts(g)) {
+    return (
+      <Callout tone="amber" title="Earlier approval no longer counts">
+        {g.latest_approval.approver} approved this on {fmtDateTime(g.latest_approval.created_at)}, but this evidence does not meet the release rules.
+      </Callout>
+    );
+  }
   if (g.latest_approval && g.approval_state !== "stale") {
     return (
       <Callout tone={g.approval_state === "approved" ? "blue" : "slate"} title={`${g.approval_state === "approved" ? "Approved" : "Rejected"} by ${g.latest_approval.approver}`}>
