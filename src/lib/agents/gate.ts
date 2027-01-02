@@ -137,8 +137,21 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
       if (notJudged.length) add("judge_not_run", "INSUFFICIENT_EVIDENCE", `The judge has not been run on ${notJudged.length} candidate case(s).`, notJudged);
     }
   }
-  const exampleData = input.agent.example || candidate?.run.data_origin === "example" || baseline?.run.data_origin === "example";
-  if (exampleData) add("example_data", "INSUFFICIENT_EVIDENCE", "This is starter-kit example data. It shows the workflow; it is not evidence about a real agent.");
+  const exampleCandidate = input.agent.example || candidate?.run.data_origin === "example";
+  const exampleData = exampleCandidate || baseline?.run.data_origin === "example";
+  if (exampleData) add("example_data", "INSUFFICIENT_EVIDENCE", "The selected evidence includes example output. Use real agent output to qualify a release.");
+
+  const portable = [candidate?.run.portable_evidence, baseline?.run.portable_evidence].filter((e) => e !== undefined);
+  // Runs imported before portable evidence carry no envelope, so the MB-001 agent name marks them too. Decided here
+  // rather than at import, so already-saved runs are covered without rewriting them.
+  const legacyDiscovery = input.agent.name.startsWith("MB-001 discovery");
+  if (portable.length || legacyDiscovery) {
+    add("discovery_only", "INSUFFICIENT_EVIDENCE", "MB-001 discovery runs use development cases and cannot qualify a release.");
+  }
+  if (portable.length) {
+    const unknown = [...new Set(portable.flatMap((e) => e.unknown_fields))].sort();
+    if (unknown.length) add("portable_unknowns", "WARNING", `Portable evidence has unknown values for ${unknown.join(", ")}.`);
+  }
 
   const discoveryData = candidate?.run.evidence_stage === "discovery" || baseline?.run.evidence_stage === "discovery";
   if (discoveryData) add("discovery_evidence", "INSUFFICIENT_EVIDENCE", "Discovery runs are for research and cannot qualify for a release decision. Use separate validation evidence.");
@@ -151,6 +164,10 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
   } else if (candidate) {
     if (baseline.run.run_id === candidate.run.run_id) {
       add("baseline_is_candidate", "INSUFFICIENT_EVIDENCE", "Baseline and candidate are the same run.");
+    } else if (baseline.run.data_origin !== candidate.run.data_origin) {
+      add("baseline_origin_mismatch", "INSUFFICIENT_EVIDENCE", "Real and example runs cannot establish a paired regression.");
+    } else if (candidate.run.portable_evidence && baseline.run.portable_evidence?.run_id === candidate.run.portable_evidence.run_id) {
+      add("same_portable_source_run", "INSUFFICIENT_EVIDENCE", "The selected files are snapshots of the same source model run.");
     } else if (baseline.run.frozen_hash !== candidate.run.frozen_hash) {
       add("baseline_set_mismatch", "INSUFFICIENT_EVIDENCE", `Baseline (cases v${baseline.run.frozen_version}) and candidate (v${candidate.run.frozen_version}) ran on different cases.`);
     } else {
@@ -271,7 +288,7 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
     add("pass_all_below_threshold", "NO_SHIP", `${(rate * 100).toFixed(1)}% of cases pass every code check; the bar is ${input.agent.pass_all_threshold * 100}%.`, evals.filter((e) => e.pass_all !== true).map((e) => e.case_id));
   }
 
-  if (exampleData) {
+  if (exampleCandidate) {
     for (const r of reasons) {
       if (r.level === "NO_SHIP") {
         r.level = "WARNING";
@@ -304,7 +321,10 @@ export function evaluateAgentGate(input: AgentGateInput): AgentGateResult {
     heldoutBroken ? false : input.heldout.exists ? input.heldout.revealed : true,
     heldoutBroken ? (has("heldout_removed") && !has("heldout_moved_to_dev") && !has("heldout_used_before_reveal") ? "held-out case(s) deleted unrevealed" : "held-out lock bypassed") : input.heldout.exists ? (input.heldout.revealed ? "revealed" : "locked") : "no held-out cases",
   );
-  chk("real_data", "Release evidence (not example or discovery data)", !exampleData && !discoveryData, discoveryData ? "discovery only" : exampleData ? "example data" : candidate ? candidate.run.execution_mode : "—");
+  // A discovery file cannot prove a live model produced it (a mock can declare itself non-synthetic or drop its
+  // envelope), so this check never passes for one.
+  const unverified = !exampleData && reasons.some((r) => r.code === "discovery_only");
+  chk("real_data", "Real agent output (not example data)", unverified ? null : !exampleData, exampleData ? "example data" : unverified ? "discovery import: live execution not verified" : candidate ? candidate.run.execution_mode : "—");
   chk("baseline", "Complete baseline on the same cases", baseline && candidate ? baselineUsable : null, baseline ? baseline.run.agent_version : "no baseline run");
   chk("no_critical", "No critical failures (checks or reviewers)", candidate ? !has("critical_check_failed") && !has("human_confirmed_critical") : null, `${critical.length + humanCritical.length} found`);
   chk("pass_all", `≥ ${input.agent.pass_all_threshold * 100}% of cases pass every code check`, rate === null ? null : rate >= input.agent.pass_all_threshold, rate === null ? "undefined" : `${(rate * 100).toFixed(1)}%`);

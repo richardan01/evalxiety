@@ -4,6 +4,8 @@
  */
 import { sha256 } from "../storage/store";
 import type { FrozenVersion, HeldoutState } from "./schemas";
+import { z } from "zod";
+import { portableRunEvidence, validatePortableRow, type PortableEvidence, type PortableRunEvidence } from "./portable-evidence";
 import { formatZodIssues, jsonError } from "./config";
 import { validateExternalEvidence, type DiscoveryEvidence } from "./evidence";
 import { ImportedTraceLine, type AgentCase, type LoadedAgent } from "./schemas";
@@ -102,6 +104,19 @@ export function revealableCases(agent: LoadedAgent, lock: LockState): AgentCase[
   return agent.cases.filter((c) => c.split === "heldout" && lock.locked.has(c.case_id));
 }
 
+const Messages = z.strictObject({ messages: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), content: z.string() })).min(1) });
+
+/** The wire digest covers exactly what was sent to the experiment model. */
+function portableDatasetDigest(cases: ReadonlyArray<{ case_id: string; split: string; input: unknown }>): string | null {
+  const normalized = [];
+  for (const c of [...cases].sort((a, b) => (a.case_id < b.case_id ? -1 : 1))) {
+    const input = Messages.safeParse(c.input);
+    if (!input.success || c.split !== "dev") return null;
+    normalized.push([c.case_id, c.split, input.data.messages.map((turn) => [turn.role, turn.content])]);
+  }
+  return sha256(JSON.stringify(normalized));
+}
+
 export const MAX_IMPORT_BYTES = 9 * 1024 * 1024;
 
 export function parseImport(text: string, agent: LoadedAgent, lock: LockState): ParsedImport {
@@ -112,6 +127,10 @@ export function parseImport(text: string, agent: LoadedAgent, lock: LockState): 
   const heldout = new Set<string>();
   let external_evidence: DiscoveryEvidence | undefined;
   let legacyLines = 0;
+  const evidenceRows: PortableEvidence[] = [];
+  const generations = new Set<string>();
+  let firstRun: PortableRunEvidence | undefined;
+  let datasetHash: string | null | undefined;
 
   if (Buffer.byteLength(text, "utf8") > MAX_IMPORT_BYTES) {
     return { lines: [], problems: [{ line: 0, message: `File is larger than ${MAX_IMPORT_BYTES / 1024 / 1024} MB.` }], heldout_case_ids: [], missing_case_ids: [] };
@@ -177,12 +196,40 @@ export function parseImport(text: string, agent: LoadedAgent, lock: LockState): 
       problems.push({ line, message: why });
       return;
     }
+    const evidence = v.portable_evidence;
+    if (evidence) {
+      if (datasetHash === undefined) datasetHash = portableDatasetDigest(agent.cases);
+      const issue = validatePortableRow(evidence, v);
+      if (issue || evidence.dataset.sha256 !== datasetHash || evidence.planned_cases !== agent.cases.length) {
+        problems.push({ line, message: issue ?? "Portable evidence dataset hash or planned count does not match cases.jsonl." });
+        return;
+      }
+      const run = portableRunEvidence(evidence, []);
+      firstRun ??= run;
+      if (sha256(firstRun) !== sha256(run)) {
+        problems.push({ line, message: "Portable evidence rows disagree on run provenance." });
+        return;
+      }
+      if (evidence.generation_id !== null) {
+        const key = JSON.stringify([evidence.resolved_provider, evidence.generation_id]);
+        if (generations.has(key)) {
+          problems.push({ line, message: "Portable evidence repeats a provider generation ID in one model run." });
+          return;
+        }
+        generations.add(key);
+      }
+      evidenceRows.push(evidence);
+    }
     lines.push({ line, value: v });
   });
 
   if (lines.length === 0 && problems.length === 0) problems.push({ line: 0, message: "The file has no trace lines." });
+  if (firstRun && evidenceRows.length !== lines.length) {
+    problems.push({ line: 0, message: "An import file cannot mix legacy and versioned portable evidence rows." });
+  }
   const missing = visibleCases(agent, lock)
     .map((c) => c.case_id)
     .filter((id) => !seen.has(id));
-  return { lines, problems, heldout_case_ids: [...heldout], missing_case_ids: missing, ...(external_evidence ? { external_evidence } : {}) };
+  return { lines, problems, heldout_case_ids: [...heldout], missing_case_ids: missing,
+    ...(firstRun ? { portable_evidence: portableRunEvidence(evidenceRows[0], evidenceRows) } : {}) };
 }

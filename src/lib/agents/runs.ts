@@ -5,7 +5,7 @@
  * editing cases.jsonl requires an explicit, audited "freeze new version" so old and new runs are never compared
  * as if they ran on the same cases.
  */
-import { newId, sha256 } from "../storage/store";
+import { newId, sha256, withLock } from "../storage/store";
 import { isEmptyOutput } from "./checks";
 import { assertSafeConnection, callAgent, mapLimit, redactSecrets, referencedEnv, resolveHeaders } from "./http";
 import { agentEnv } from "./secrets";
@@ -88,7 +88,7 @@ export async function getLockState(agent: LoadedAgent): Promise<LockState> {
   return computeLockState(agent, frozen, heldout);
 }
 
-const CONTRACT_KEYS = new Set(["case_id", "output", "evidence", "tool_calls", "model_id", "latency_ms", "cost_usd", "error", "timestamp", "metadata"]);
+const CONTRACT_KEYS = new Set(["case_id", "output", "evidence", "tool_calls", "model_id", "latency_ms", "cost_usd", "error", "timestamp", "metadata", "portable_evidence"]);
 
 /** The frozen version runs must use now. Freezes v1 on first use; refuses if cases changed since the latest. */
 export async function currentFrozen(agent: LoadedAgent, actor: string): Promise<FrozenVersion> {
@@ -125,7 +125,11 @@ export interface ImportRequest {
   notes?: string | null;
 }
 
-export async function importRun(req: ImportRequest): Promise<{ run: AgentRun; created: boolean; missing_case_ids: string[] }> {
+export function importRun(req: ImportRequest) {
+  return withLock(`agents/${req.agent.agent_id}/import`, () => importRunUnlocked(req));
+}
+
+async function importRunUnlocked(req: ImportRequest): Promise<{ run: AgentRun; created: boolean; missing_case_ids: string[] }> {
   const { agent } = req;
   const lock = await getLockState(agent);
   const parsed = parseImport(req.text, agent, lock);
@@ -166,24 +170,28 @@ export async function importRun(req: ImportRequest): Promise<{ run: AgentRun; cr
     const data_origin = external?.execution_origin === "mock" ? "example" : originOf(agent, l.metadata);
     anyExample ||= data_origin === "example";
     const trace: AgentTrace = {
-      trace_id: newId("atr"),
+      trace_id: l.portable_evidence ? `atr_${sha256([run_id, l.case_id]).slice(0, 24)}` : newId("atr"),
       agent_id: agent.agent_id,
       run_id,
       case_id: l.case_id,
-      timestamp: l.timestamp ?? now,
+      timestamp: l.portable_evidence?.completed_at ?? l.timestamp ?? now,
       agent_version: req.agent_version,
       input: caseById.get(l.case_id)!.input,
       output: l.output ?? null,
       evidence: l.evidence ?? [],
       tool_calls: l.tool_calls ?? [],
-      model_id: l.model_id ?? null,
-      latency_ms: l.latency_ms ?? null,
-      cost_usd: l.cost_usd ?? null,
+      model_id: l.portable_evidence?.resolved_model ?? l.model_id ?? null,
+      latency_ms: l.portable_evidence?.latency_ms ?? l.latency_ms ?? null,
+      cost_usd: l.portable_evidence?.cost_usd ?? l.cost_usd ?? null,
       execution_mode: "imported",
       execution_error: l.error || (!agent.config.allow_empty_output && isEmptyOutput(l.output) ? "The agent returned no output" : null),
       data_origin,
       // Keys outside the trace contract are kept, not dropped.
-      metadata: { ...Object.fromEntries(Object.entries(l).filter(([k]) => !CONTRACT_KEYS.has(k))), ...(l.metadata ?? {}), ...(external ? { evalxiety_record_hash: sha256(l) } : {}) },
+      metadata: {
+        ...Object.fromEntries(Object.entries(l).filter(([k]) => !CONTRACT_KEYS.has(k))),
+        ...(l.metadata ?? {}),
+        ...(l.portable_evidence ? { portable_evidence: l.portable_evidence } : {}),
+      },
     };
     await saveAgentTrace(trace);
     trace_ids[l.case_id] = trace.trace_id;
@@ -206,6 +214,7 @@ export async function importRun(req: ImportRequest): Promise<{ run: AgentRun; cr
     // Same rule as HTTP runs: a run where every trace errored is a failed run, never a default baseline or candidate.
     status: parsed.lines.length > 0 && parsed.lines.every(({ value: l }) => l.error || (!agent.config.allow_empty_output && isEmptyOutput(l.output))) ? "failed" : "completed",
     source_hash,
+    ...(parsed.portable_evidence ? { portable_evidence: parsed.portable_evidence } : {}),
     notes: req.notes ?? null,
   };
   await saveAgentRun(run);

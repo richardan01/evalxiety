@@ -75,6 +75,7 @@ Evalxiety follows the eval method from Hamel Husain and Shreya Shankar:
 
 ## Highlights
 
+- **Portable experiment evidence.** Check and import the AI-Product-Lab fixture with the existing JSONL workflow. See [portable evidence and release decisions](docs/portable-evidence.md).
 - **Read-only MCP server.** Ask Claude Desktop or Claude Code "Is the agent ready to ship?" or "Why did C13 regress?".
 - **Fix panel.** Click a check to see every failing answer, why it failed, and how to fix that kind of failure.
 - **One-screen trace review.** A compact summary and the checklist, then "you vs automated checks".

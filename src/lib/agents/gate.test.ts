@@ -321,14 +321,19 @@ describe("pass-all reason", () => {
   });
 });
 
-describe("discovery evidence boundary", () => {
-  it("a complete passing discovery candidate cannot become eligible", () => {
-    const g = evaluateAgentGate(input({ candidate: { run: run("cand", "v2", { evidence_stage: "discovery" }), evals: CASES.map(c => ev("cand", c)) } }));
-    expect(g.status).toBe("INSUFFICIENT_EVIDENCE");
-    expect(g.reasons.map(r => r.code)).toContain("discovery_evidence");
-  });
-  it("a discovery baseline cannot support approval of a candidate", () => {
-    const g = evaluateAgentGate(input({ baseline: { run: run("base", "v1", { evidence_stage: "discovery" }), evals: CASES.map(c => ev("base", c)) } }));
-    expect(g.status).toBe("INSUFFICIENT_EVIDENCE");
+describe("MB-001 discovery runs never qualify a release", () => {
+  const agent = { name: "MB-001 discovery", example: false, pass_all_threshold: 0.9, min_reviewed_traces: 3, judge_configured: false };
+
+  it.each(["MB-001 discovery", "MB-001 discovery (harder facts)"])("blocks unversioned runs of %s", (name) => {
+    const control = evaluateAgentGate(input());
+    const legacy = evaluateAgentGate(input({ agent: { ...agent, name } }));
+    // The control proves the block comes from the rule, not from an otherwise weak input.
+    expect(control.reasons.map((r) => r.code)).not.toContain("discovery_only");
+    expect(legacy.reasons.map((r) => r.code)).toContain("discovery_only");
+    expect(control.evaluation_status).not.toBe("INSUFFICIENT_EVIDENCE");
+    expect(legacy.evaluation_status).toBe("INSUFFICIENT_EVIDENCE");
+    const realData = (g: typeof legacy) => g.checks.find((c) => c.id === "real_data")?.status;
+    expect(realData(control)).toBe("pass");
+    expect(realData(legacy)).toBe("pending");
   });
 });
