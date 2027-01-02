@@ -138,8 +138,15 @@ async function importRunUnlocked(req: ImportRequest): Promise<{ run: AgentRun; c
   const source_hash = parsed.portable_evidence
     ? sha256({ rows: parsed.lines.map(({ value }) => value).sort((a, b) => a.case_id < b.case_id ? -1 : 1), frozen: frozen.content_hash })
     : sha256({ text: req.text, agent_version: req.agent_version, frozen: frozen.content_hash });
-  const existing = (await listAgentRuns(agent.agent_id)).find((r) => r.source_hash === source_hash);
+  const previousRuns = await listAgentRuns(agent.agent_id);
+  const existing = previousRuns.find((r) => r.source_hash === source_hash);
   if (existing) return { run: existing, created: false, missing_case_ids: parsed.missing_case_ids };
+
+  // One source run cannot be both mock and real: a re-import that flips the flag would relabel mock answers.
+  const source = parsed.portable_evidence;
+  if (source && previousRuns.some((r) => r.portable_evidence?.run_id === source.run_id && r.portable_evidence.synthetic !== source.synthetic)) {
+    throw new ImportValidationError([{ line: 0, message: "This source run was already imported with a different synthetic flag. Nothing was imported." }], false);
+  }
 
   const run_id = parsed.portable_evidence ? `arun_${source_hash.slice(0, 24)}` : newId("arun");
   const now = new Date().toISOString();

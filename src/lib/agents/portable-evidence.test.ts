@@ -177,3 +177,14 @@ it("runs the optional judge once, records disabled or failed telemetry, and keep
   const failedExport = await agentOverview(agentId, { candidate: outage.run.run_id });
   expect(noExport.gate.evaluation_status).toBe(failedExport.gate.evaluation_status);
 });
+
+it("refuses to relabel an imported mock run as real, in either direction", async () => {
+  const mock = await file(0);
+  const claimedReal = serialize(rows(mock).map((r) => ({ ...r, portable_evidence: { ...r.portable_evidence!, synthetic: false } })));
+  await importText(mock);
+  await expect(importText(claimedReal, "v2")).rejects.toThrow(ImportValidationError);
+  const other = await file(1);
+  const otherReal = serialize(rows(other).map((r) => ({ ...r, portable_evidence: { ...r.portable_evidence!, synthetic: false } })));
+  await importText(otherReal, "v3");
+  await expect(importText(other, "v4")).rejects.toThrow(ImportValidationError);
+});
